@@ -18,5 +18,6 @@ pub mod roles;
 pub mod server_members;
 pub mod servers;
 pub mod sessions;
+pub mod user_credentials;
 pub mod users;
 pub mod webhooks;

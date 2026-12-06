@@ -1,3 +1,56 @@
-fn main() {
-    println!("Hello, world!");
+mod state;
+mod auth;
+mod entities;
+mod controllers;
+mod utils;
+
+use axum::{
+    http::{HeaderValue, Method},
+    Router,
+};
+use sea_orm::{Database};
+use state::AppState;
+use tower_http::services::ServeDir;
+use tower_http::cors::CorsLayer;
+use migration::{Migrator, MigratorTrait};
+
+#[tokio::main]
+async fn main() {
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt::init();
+
+    let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let db = Database::connect(&db_url)
+        .await
+        .expect("failed to connect to database");
+
+    Migrator::up(&db, None).await.expect("failed to run migrations");
+
+    let state = AppState{db};
+
+    let allowed_origins: Vec<HeaderValue> = std::env::var("ALLOWED_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse().ok())
+        .collect();
+
+    let cors = CorsLayer::new()
+        .allow_origin(allowed_origins)
+        .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::PUT, Method::DELETE])
+        .allow_headers([axum::http::header::CONTENT_TYPE])
+        .allow_credentials(true);
+
+    let app = Router::new()
+        .nest("/api/v1", controllers::v1::router())
+        .nest_service("/media", ServeDir::new(concat!(env!("CARGO_MANIFEST_DIR"), "/media")))
+        .layer(cors)
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:8000")
+        .await
+        .expect("failed to bind port");
+    tracing::info!("listening on {}", listener.local_addr().unwrap());
+    axum::serve(listener, app).await.unwrap();
 }

@@ -5,16 +5,19 @@ CREATE TABLE users (
     id            uuid PRIMARY KEY,
     username      text NOT NULL CHECK (char_length(username) BETWEEN 2 AND 32),
     display_name  text,
-    email         text,
-    password_hash text,
     avatar_key    text,
     is_bot        boolean NOT NULL DEFAULT false,
-    created_at    timestamptz NOT NULL DEFAULT now(),
-    -- humans need credentials, bots authenticate with a token (see bots table)
-    CHECK (is_bot OR (email IS NOT NULL AND password_hash IS NOT NULL))
+    created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX users_username_lower_idx ON users (lower(username));
-CREATE UNIQUE INDEX users_email_lower_idx    ON users (lower(email)) WHERE email IS NOT NULL;
+
+CREATE TABLE user_credentials (
+    user_id       uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    email         text NOT NULL,
+    password_hash text NOT NULL,
+    updated_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX user_credentials_email_lower_idx ON user_credentials (lower(email));
 
 CREATE TABLE sessions (
     id           uuid PRIMARY KEY,

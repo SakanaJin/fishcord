@@ -30,7 +30,7 @@ db-teardown:
 	@echo "Database teardown complete."
 
 ## Wipe the database, recreate it, and run SeaORM migrations
-db-reset: db-teardown db-setup migrate-up
+db-reset: db-teardown db-setup migrate-up entity-gen
 	@echo "Database reset complete."
 
 ## Run SeaORM migrations
