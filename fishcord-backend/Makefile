@@ -39,4 +39,4 @@ migrate-up:
 
 ## Regenerate SeaORM entities
 entity-gen:
-	sea-orm-cli generate entity -o src/entities
+	sea-orm-cli generate entity -o src/entities --experimental-preserve-user-modifications

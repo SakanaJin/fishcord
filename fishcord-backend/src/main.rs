@@ -13,6 +13,11 @@ use state::AppState;
 use tower_http::services::ServeDir;
 use tower_http::cors::CorsLayer;
 use migration::{Migrator, MigratorTrait};
+use tokio_cron_scheduler::{Job, JobScheduler};
+
+use crate::{
+    utils::delete_expired_sessions,
+};
 
 #[tokio::main]
 async fn main() {
@@ -25,6 +30,21 @@ async fn main() {
         .expect("failed to connect to database");
 
     Migrator::up(&db, None).await.expect("failed to run migrations");
+
+    let job_db = db.clone();
+    let session_expire_job = Job::new_async("0 0 * * * *", move |_id, _lock| {
+        let db = job_db.clone();
+        Box::pin(async move {
+            if let Err(e) = delete_expired_sessions(&db).await {
+                tracing::error!("session cleanup job failed: {e:?}")
+            }
+        })
+    })
+    .expect("failed to create session cleanup job");
+
+    let schedular = JobScheduler::new().await.expect("failed to init schedular");
+    schedular.add(session_expire_job).await.expect("failed to add session cleanup job");
+    schedular.start().await.expect("failed to start schedular");
 
     let state = AppState{db};
 
