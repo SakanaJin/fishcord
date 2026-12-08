@@ -12,6 +12,7 @@ use axum::{
 use sea_orm::{EntityTrait, QueryFilter, ColumnTrait};
 use chrono::Utc;
 use sha2::{Sha256, Digest};
+use uuid::Uuid;
 
 use crate::{
     entities::{
@@ -38,8 +39,10 @@ pub fn verify_password(plain: &str, hashed: &str) -> bool {
         .is_ok()
 }
 
-pub struct CurrentUser(pub users::Model);
-
+pub struct CurrentUser {
+    pub user: users::Model,
+    pub session_id: Uuid,
+}
 #[async_trait]
 impl<S> FromRequestParts<S> for CurrentUser
 where
@@ -60,7 +63,7 @@ where
 
         let hash = Sha256::digest(token.as_bytes()).to_vec();
 
-        let (_session, user) = sessions::Entity::find()
+        let (session, user) = sessions::Entity::find()
             .filter(sessions::Column::TokenHash.eq(hash))
             .filter(sessions::Column::ExpiresAt.gt(Utc::now().fixed_offset()))
             .find_also_related(users::Entity)
@@ -70,6 +73,6 @@ where
             .ok_or(Response::unauthorized("Invalid Session"))?;
 
         let user = user.ok_or(Response::unauthorized("User Not Found"))?;
-        Ok(CurrentUser(user))
+        Ok(CurrentUser{user, session_id: session.id})
     }
 }

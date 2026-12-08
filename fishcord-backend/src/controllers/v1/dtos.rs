@@ -27,3 +27,15 @@ impl From<users::Model> for UserGetDto {
         }
     }
 }
+
+#[derive(Deserialize, Serialize)]
+pub struct LoginDto {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct LoginResponseDto {
+    pub token: String,
+    pub user: UserGetDto,
+}

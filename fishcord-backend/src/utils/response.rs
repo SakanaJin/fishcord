@@ -44,6 +44,16 @@ impl<T: Serialize> Response<T> {
     pub fn notfound(reason: &str) -> Self {
         Self { status: StatusCode::NOT_FOUND, has_errors: true, errors: vec![reason.to_string()], form_errors: HashMap::new(), data: None }
     }
+
+    pub fn bad_form_field(field: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            has_errors: true,
+            errors: Vec::new(),
+            form_errors: HashMap::from([(field.into(), vec![reason.into()])]),
+            data: None,
+        }
+    }
 }
 
 impl<T: Serialize> Default for Response<T> {
