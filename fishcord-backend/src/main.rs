@@ -46,7 +46,7 @@ async fn main() {
     schedular.add(session_expire_job).await.expect("failed to add session cleanup job");
     schedular.start().await.expect("failed to start schedular");
 
-    let state = AppState{db};
+    let state = AppState{db, gw_v1: controllers::v1::gateway::Gateway::default()};
 
     let allowed_origins: Vec<HeaderValue> = std::env::var("ALLOWED_ORIGINS")
         .unwrap_or_default()

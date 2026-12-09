@@ -143,7 +143,7 @@ pub async fn require_member(db: &DatabaseConnection, server_id: Uuid, user_id: U
         .ok_or(Response::forbidden())
 }
 
-pub async fn channel_overwrites(db: &DatabaseConnection, channel_id: Uuid) -> Result<Vec<OwRow>, DbErr> {
+pub async fn load_channel_overwrites(db: &DatabaseConnection, channel_id: Uuid) -> Result<Vec<OwRow>, DbErr> {
     channel_overwrites::Entity::find()
         .filter(channel_overwrites::Column::ChannelId.eq(channel_id))
         .select_only()
@@ -181,6 +181,9 @@ pub async fn server_overwrites(
 
 // Effective permissions of one user in one channel. `ows` = that channel's overwrite rows.
 pub fn effective<'a>(ctx: &Ctx, user_id: Uuid, ows: impl IntoIterator<Item = &'a OwRow>) -> Perms {
+    if ctx.timed_out {
+        return ctx.base & (Perms::VIEW_CHANNEL | Perms::READ_MESSAGE_HISTORY);
+    }
     if ctx.is_owner || ctx.base.contains(Perms::ADMINISTRATOR) {
         return Perms::all();
     }
@@ -244,7 +247,7 @@ pub async fn channel_access(db: &DatabaseConnection, channel_id: Uuid, user_id: 
         .remove(&user_id)
         .ok_or(Response::notfound())?;
     
-    let ows = channel_overwrites(db, channel_id).await?;
+    let ows = load_channel_overwrites(db, channel_id).await?;
     let perms = effective(&ctx, user_id, ows.iter());
     if !perms.contains(Perms::VIEW_CHANNEL) {
         return Err(Response::notfound());
@@ -268,7 +271,7 @@ pub async fn users_who_can_view(
     users: &[Uuid],
 ) -> Result<Vec<Uuid>, DbErr> {
     let ctxs = load_ctxs(db, server_id, users).await?;
-    let ows = channel_overwrites(db, channel_id).await?;
+    let ows = load_channel_overwrites(db, channel_id).await?;
     Ok(
         ctxs.into_iter()
             .filter(|(uid, ctx)| effective(ctx, *uid, ows.iter()).contains(Perms::VIEW_CHANNEL))

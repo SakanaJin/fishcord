@@ -35,8 +35,18 @@ impl<T: Serialize> Response<T> {
         self
     }
 
-    pub fn unauthorized(reason: &str) -> Self {
+    pub fn unauthorized_reason(reason: &str) -> Self {
         Self { status: StatusCode::UNAUTHORIZED, has_errors: true, errors: vec![reason.to_string()], form_errors: HashMap::new(), data: None }
+    }
+
+    pub fn unauthorized() -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
+            has_errors: true,
+            errors: vec!["unauthorized".to_string()],
+            form_errors: HashMap::new(),
+            data: None,
+        }
     }
 
     pub fn internalerr() -> Self {

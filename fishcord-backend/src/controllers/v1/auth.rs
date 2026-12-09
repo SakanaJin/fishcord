@@ -14,16 +14,9 @@ use sha2::{Digest, Sha256};
 
 use super::dtos::{LoginDto, LoginResponseDto, UserGetDto};
 use crate::{
-    auth::{CurrentUser, verify_password}, entities::{ sessions, user_credentials, users,
+    auth::{CurrentUser, verify_password, new_token}, entities::{ sessions, user_credentials, users,
     }, state::AppState, utils::Response,
 };
-
-// 32 random bytes from the OS, as 64 hex chars. No extra crates needed.
-fn new_token() -> String {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
 
 pub fn router() -> Router<AppState> {
     Router::new()
