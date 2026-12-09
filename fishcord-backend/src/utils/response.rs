@@ -1,5 +1,7 @@
 use axum::{http::StatusCode, response::{IntoResponse, Response as AxumResponse}, Json};
+use sea_orm::{DbErr};
 use serde::Serialize;
+use tokio::task::JoinError;
 use std::collections::HashMap;
 
 #[derive(Serialize)]
@@ -41,8 +43,8 @@ impl<T: Serialize> Response<T> {
         Self { status: StatusCode::INTERNAL_SERVER_ERROR, has_errors: true, errors: vec!["Internal Server Error".to_string()], form_errors: HashMap::new(), data: None }
     }
 
-    pub fn notfound(reason: &str) -> Self {
-        Self { status: StatusCode::NOT_FOUND, has_errors: true, errors: vec![reason.to_string()], form_errors: HashMap::new(), data: None }
+    pub fn notfound() -> Self {
+        Self { status: StatusCode::NOT_FOUND, has_errors: true, errors: vec!["not found".to_string()], form_errors: HashMap::new(), data: None }
     }
 
     pub fn bad_form_field(field: impl Into<String>, reason: impl Into<String>) -> Self {
@@ -51,6 +53,26 @@ impl<T: Serialize> Response<T> {
             has_errors: true,
             errors: Vec::new(),
             form_errors: HashMap::from([(field.into(), vec![reason.into()])]),
+            data: None,
+        }
+    }
+
+    pub fn forbidden() -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            has_errors: true,
+            errors: vec!["Missing permissions".to_string()],
+            form_errors: HashMap::new(), 
+            data: None,
+        }
+    }
+
+    pub fn bad_request(reason: &str) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            has_errors: true,
+            errors: vec![reason.to_string()],
+            form_errors: HashMap::new(),
             data: None,
         }
     }
@@ -74,5 +96,19 @@ impl<T: Serialize> IntoResponse for Response<T> {
             self.status = StatusCode::IM_A_TEAPOT;
         }
         (self.status, Json(self)).into_response()
+    }
+}
+
+impl<T: Serialize> From<DbErr> for Response<T> {
+    fn from(e: DbErr) -> Self {
+        tracing::error!("db error: {e:?}");
+        Response::internalerr()
+    }
+}
+
+impl<T: Serialize> From<JoinError> for Response<T> {
+    fn from(e: JoinError) -> Self {
+        tracing::error!("join error: {e:?}");
+        Response::internalerr()
     }
 }

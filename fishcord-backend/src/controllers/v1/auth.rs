@@ -46,8 +46,7 @@ pub async fn login(
     let creds = user_credentials::Entity::find()
         .filter(user_credentials::Column::Email.eq(email))
         .one(&state.db)
-        .await
-        .map_err(|_| Response::internalerr())?
+        .await?
         .ok_or(Response::bad_form_field("password", "Invalid email or password"))?;
 
     let password = login_dto.password;
@@ -56,16 +55,14 @@ pub async fn login(
         return Err(Response::bad_form_field("password", "Field cannot be empty"));
     }
     let valid = tokio::task::spawn_blocking(move || verify_password(&password, &stored_hash))
-        .await
-        .map_err(|_| Response::internalerr())?;
+        .await?;
     if !valid {
         return Err(Response::bad_form_field("password", "Invalid email or password"));
     }
 
     let user = users::Entity::find_by_id(creds.user_id)
         .one(&state.db)
-        .await
-        .map_err(|_| Response::internalerr())?
+        .await?
         .ok_or(Response::bad_form_field("password", "Invalid email or password"))?;
 
     let token = new_token();
@@ -101,7 +98,6 @@ pub async fn logout(
 ) -> Result<Response<()>, Response> {
     sessions::Entity::delete_by_id(current.session_id)
         .exec(&state.db)
-        .await
-        .map_err(|_| Response::internalerr())?;
+        .await?;
     Ok(Response::ok(()))
 }

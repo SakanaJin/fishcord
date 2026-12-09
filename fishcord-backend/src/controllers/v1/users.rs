@@ -27,9 +27,8 @@ pub async fn get_by_id(
 ) -> Result<Response<UserGetDto>, Response> {
     let user = users::Entity::find_by_id(id)
         .one(&state.db)
-        .await
-        .map_err(|_| Response::internalerr())?
-        .ok_or(Response::notfound("User not found"))?;
+        .await?
+        .ok_or(Response::notfound())?;
 
     Ok(Response::ok(user.into()))
 }
