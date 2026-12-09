@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use super::dtos::{LoginDto, LoginResponseDto, UserGetDto};
 use crate::{
-    auth::{CurrentUser, verify_password, new_token}, entities::{ sessions, user_credentials, users,
+    auth::{AuthUser, verify_password, new_token}, entities::{ sessions, user_credentials, users,
     }, state::AppState, utils::Response,
 };
 
@@ -79,7 +79,7 @@ pub async fn login(
 
 // GET /api/v1/auth/me
 pub async fn me(
-    current: CurrentUser
+    current: AuthUser
 ) -> Response<UserGetDto> {
     Response::ok(current.user.into())
 }
@@ -87,10 +87,12 @@ pub async fn me(
 // POST /api/v1/auth/logout
 pub async fn logout(
     State(state): State<AppState>,
-    current: CurrentUser
+    current: AuthUser
 ) -> Result<Response<()>, Response> {
-    sessions::Entity::delete_by_id(current.session_id)
+    let session_id = current.session_id.ok_or(Response::forbidden())?;
+    sessions::Entity::delete_by_id(session_id)
         .exec(&state.db)
         .await?;
+    state.gw_v1.disconnect_session(session_id);
     Ok(Response::ok(()))
 }

@@ -303,13 +303,13 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
     // 2. identify (10 second window, otherwise hang up)
     let identified = tokio::time::timeout(Duration::from_secs(10), wait_for_identify(&mut stream, &state)).await;
-    let Ok(Some(auth)) = identified else {
+    let Ok(Some(auth_user)) = identified else {
         let _ = sink.send(Message::Close(None)).await;
         return;
     };
 
     // 3. ready: initial snapshot
-    let (ready, server_ids) = match build_ready(&state.db, auth.id).await {
+    let (ready, server_ids) = match build_ready(&state.db, auth_user.user.id).await {
         Ok(r) => r,
         Err(e) => {
             tracing::error!("gateway: building ready failed: {e:?}");
@@ -325,7 +325,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     let shutdown = Arc::new(Notify::new());
     let conn_id = state
         .gw_v1
-        .register(auth.id, auth.session_id, tx.clone(), &server_ids, shutdown.clone());
+        .register(auth_user.user.id, auth_user.session_id, tx.clone(), &server_ids, shutdown.clone());
 
     // 5. writer task: mailbox -> socket
     let writer = tokio::spawn(async move {
@@ -346,7 +346,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         match frame {
             Ok(Some(Ok(Message::Text(text)))) => {
                 if let Ok(msg) = serde_json::from_str::<ClientMessage>(&text) {
-                    dispatch(msg, &state, &auth, &tx).await;
+                    dispatch(msg, &state, &auth_user, &tx).await;
                 }
             }
             Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Ok(Some(Err(_))) | Err(_) => break,
@@ -372,13 +372,13 @@ fn on_heartbeat(tx: &mpsc::Sender<String>) {
     let _ = tx.try_send(json!({ "op": "heartbeat_ack" }).to_string());
 }
 
-async fn on_typing(state: &AppState, auth: &AuthUser, channel_id: Uuid) {
+async fn on_typing(state: &AppState, auth_user: &AuthUser, channel_id: Uuid) {
     // can_view + can_send, resolved with the same permission code the HTTP handlers use
-    let Ok(acc) = channel_access(&state.db, channel_id, auth.id).await else { return };
+    let Ok(acc) = channel_access(&state.db, channel_id, auth_user.user.id).await else { return };
     if !acc.perms.contains(Perms::SEND_MESSAGES) {
         return;
     }
-    let payload = event("TYPING_START", &json!({ "channel_id": channel_id, "user_id": auth.id }));
+    let payload = event("TYPING_START", &json!({ "channel_id": channel_id, "user_id": auth_user.user.id }));
     state
         .gw_v1
         .dispatch_channel(&state.db, acc.server_id, channel_id, &payload)
