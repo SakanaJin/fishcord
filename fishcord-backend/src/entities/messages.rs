@@ -33,6 +33,8 @@ pub enum Relation {
         on_delete = "Cascade"
     )]
     Channels,
+    #[sea_orm(has_many = "super::message_reactions::Entity")]
+    MessageReactions,
     #[sea_orm(has_many = "super::message_role_mentions::Entity")]
     MessageRoleMentions,
     #[sea_orm(has_many = "super::message_user_mentions::Entity")]
@@ -75,6 +77,12 @@ impl Related<super::channels::Entity> for Entity {
     }
 }
 
+impl Related<super::message_reactions::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::MessageReactions.def()
+    }
+}
+
 impl Related<super::message_role_mentions::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::MessageRoleMentions.def()
@@ -114,11 +122,10 @@ impl Related<super::users::Entity> for Entity {
 #[async_trait]
 impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
-    where 
+    where
         C: ConnectionTrait,
     {
         if insert {
-            // no auto id since ui nonce
             self.created_at = Set(chrono::Utc::now().into());
         }
         Ok(self)

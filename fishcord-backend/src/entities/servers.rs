@@ -23,10 +23,14 @@ pub enum Relation {
     Bans,
     #[sea_orm(has_many = "super::channels::Entity")]
     Channels,
+    #[sea_orm(has_many = "super::emojis::Entity")]
+    Emojis,
     #[sea_orm(has_many = "super::invites::Entity")]
     Invites,
     #[sea_orm(has_many = "super::notification_settings::Entity")]
     NotificationSettings,
+    #[sea_orm(has_many = "super::read_states::Entity")]
+    ReadStates,
     #[sea_orm(has_many = "super::roles::Entity")]
     Roles,
     #[sea_orm(has_many = "super::server_members::Entity")]
@@ -53,6 +57,12 @@ impl Related<super::channels::Entity> for Entity {
     }
 }
 
+impl Related<super::emojis::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Emojis.def()
+    }
+}
+
 impl Related<super::invites::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::Invites.def()
@@ -62,6 +72,12 @@ impl Related<super::invites::Entity> for Entity {
 impl Related<super::notification_settings::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::NotificationSettings.def()
+    }
+}
+
+impl Related<super::read_states::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::ReadStates.def()
     }
 }
 
@@ -86,8 +102,8 @@ impl Related<super::users::Entity> for Entity {
 #[async_trait]
 impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
-    where 
-        C: ConnectionTrait
+    where
+        C: ConnectionTrait,
     {
         if insert {
             self.id = Set(uuid::Uuid::now_v7());

@@ -46,7 +46,7 @@ impl ActiveModelBehavior for ActiveModel {
     {
         if insert {
             self.id = Set(uuid::Uuid::now_v7());
-            self.expires_at = Set(kronii::get_expiration(24 * 7, 0, 0).into()); // one week
+            self.expires_at = Set(kronii::get_expiration(24 * 7, 0, 0).into());
             self.created_at = Set(chrono::Utc::now().into());
         }
         self.last_used_at = Set(chrono::Utc::now().into());

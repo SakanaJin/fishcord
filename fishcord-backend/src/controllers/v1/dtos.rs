@@ -1,7 +1,29 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{entities::users};
+use crate::entities::{channels, read_states, roles, servers, users};
+
+// [ websocket ] ////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+// [ pagination ] ///////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct PaginationDto {
+    pub current_page: u64,
+    pub total_pages: u64,
+    pub total_items: u64,
+    pub page_size: u64,
+    pub has_more: bool,
+}
+
+
+#[derive(Deserialize, Serialize)]
+pub struct PageDto<T> {
+    pub items: Vec<T>,
+    pub pagination: PaginationDto
+}
 
 // [ users and auth ] ///////////////////////////////////////////////////////////////////////////////////
 
@@ -38,4 +60,125 @@ pub struct LoginDto {
 pub struct LoginResponseDto {
     pub token: String,
     pub user: UserGetDto,
+}
+
+// [ servers ] //////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct ServerInfoDto {
+    pub id: Uuid,
+    pub name: String,
+    pub icon_key: Option<String>,
+    pub created_at: String,
+    pub read_states: Vec<ReadStateGetDto>,
+}
+
+impl From<(servers::Model, Vec<read_states::Model>)> for ServerInfoDto {
+    fn from((server, read_states): (servers::Model, Vec<read_states::Model>)) -> Self {
+        Self {
+            id: server.id,
+            name: server.name,
+            icon_key: server.icon_key,
+            created_at: server.created_at.to_string(),
+            read_states: read_states.into_iter().map(|rs| rs.into()).collect(),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ServerGetDto {
+    pub id: Uuid,
+    pub name: String,
+    pub icon_key: Option<String>,
+    pub created_at: String,
+    pub roles: Vec<RoleGetDto>,
+    pub channels: Vec<ChannelGetDto>,
+    pub read_states: Option<Vec<ReadStateGetDto>>,
+    pub permissions: String,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ServerCreateDto {
+    pub name: String,
+}
+
+// [ channels ] /////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct ChannelGetDto {
+    pub id: Uuid,
+    pub last_message_id: Option<Uuid>,
+    pub name: String,
+    pub position: i32,
+    pub kind: String,
+    pub topic: Option<String>,
+    pub created_at: String,
+}
+
+impl From<channels::Model> for ChannelGetDto {
+    fn from(channel: channels::Model) -> Self {
+        Self {
+            id: channel.id,
+            name: channel.name,
+            position: channel.position,
+            kind: channel.kind,
+            topic: channel.topic,
+            created_at: channel.created_at.to_string(),
+            last_message_id: channel.last_message_id,
+        }
+    }
+}
+
+// [ invites ] //////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+// [ roles ] ////////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct RoleGetDto {
+    pub id: Uuid,
+    pub name: String,
+    pub color: Option<i32>,
+    pub permissions: String,
+    pub position: i32,
+    pub created_at: String,
+}
+
+impl From<roles::Model> for RoleGetDto {
+    fn from(r: roles::Model) -> Self {
+        Self {
+            id: r.id,
+            name: r.name,
+            color: r.color,
+            permissions: r.permissions.to_be_bytes().iter().map(|b| format!("{:02x}", b)).collect(),
+            position: r.position,
+            created_at: r.created_at.to_string(),
+        }
+    }
+}
+
+// [ bots ] /////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+// [ read states ] //////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct ReadStateGetDto {
+    server_id: Uuid,
+    channel_id: Uuid,
+    last_read_message_id: Option<Uuid>,
+    mention_count: i32,
+}
+
+impl From<read_states::Model> for ReadStateGetDto {
+    fn from(rs: read_states::Model) -> Self {
+        Self {
+            server_id: rs.server_id,
+            channel_id: rs.channel_id,
+            last_read_message_id: rs.last_read_message_id,
+            mention_count: rs.mention_count,
+        }
+    }
 }

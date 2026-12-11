@@ -5,6 +5,7 @@ CREATE TABLE users (
     id            uuid PRIMARY KEY,
     username      text NOT NULL CHECK (char_length(username) BETWEEN 2 AND 32),
     display_name  text,
+    bio           text,
     avatar_key    text,
     is_bot        boolean NOT NULL DEFAULT false,
     created_at    timestamptz NOT NULL DEFAULT now()
@@ -90,14 +91,15 @@ CREATE TABLE bans (
 -- Channels & permission overwrites
 -- ============================================================
 CREATE TABLE channels (
-    id         uuid PRIMARY KEY,
-    server_id  uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
-    parent_id  uuid REFERENCES channels(id) ON DELETE SET NULL,   -- category
-    kind       text NOT NULL CHECK (kind IN ('text', 'voice', 'category')),
-    name       text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
-    topic      text,
-    position   integer NOT NULL DEFAULT 0,
-    created_at timestamptz NOT NULL DEFAULT now()
+    id              uuid PRIMARY KEY,
+    server_id       uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    parent_id       uuid REFERENCES channels(id) ON DELETE SET NULL,   -- category
+    last_message_id uuid,
+    kind            text NOT NULL CHECK (kind IN ('text', 'voice', 'category')),
+    name            text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+    topic           text,
+    position        integer NOT NULL DEFAULT 0,
+    created_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX channels_server_idx ON channels (server_id, position);
 
@@ -197,6 +199,7 @@ CREATE INDEX attachments_orphan_idx  ON attachments (created_at) WHERE message_i
 CREATE TABLE read_states (
     user_id              uuid NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
     channel_id           uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    server_id            uuid NOT NULL REFERENCES servers(id)  ON DELETE CASCADE,
     last_read_message_id uuid,
     mention_count        integer NOT NULL DEFAULT 0 CHECK (mention_count >= 0),
     PRIMARY KEY (user_id, channel_id)
@@ -228,3 +231,23 @@ CREATE TABLE invites (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX invites_server_idx ON invites (server_id);
+
+CREATE TABLE message_reactions (
+    message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id    uuid NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+    emoji      text NOT NULL,   -- a unicode emoji like '👍', or 'custom:<emoji uuid>'
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (message_id, user_id, emoji)
+);
+CREATE INDEX message_reactions_msg_idx ON message_reactions (message_id, emoji);
+
+CREATE TABLE emojis (
+    id         uuid PRIMARY KEY,
+    server_id  uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    name       text NOT NULL CHECK (name ~ '^[A-Za-z0-9_]{2,32}$'),
+    storage_key text NOT NULL,
+    animated   boolean NOT NULL DEFAULT false,
+    created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (server_id, name)
+);

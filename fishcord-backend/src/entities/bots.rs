@@ -38,7 +38,7 @@ pub enum Relation {
 #[async_trait]
 impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
-    where 
+    where
         C: ConnectionTrait,
     {
         if insert {

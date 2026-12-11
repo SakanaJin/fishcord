@@ -6,6 +6,12 @@ pub mod dtos;
 pub mod users;
 pub mod auth;
 pub mod gateway;
+pub mod servers;
+pub mod channels;
+pub mod roles;
+pub mod messages;
+pub mod invites;
+pub mod bots;
 
 pub fn router() -> Router<AppState> {
     Router::new()

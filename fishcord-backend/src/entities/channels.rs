@@ -11,6 +11,7 @@ pub struct Model {
     pub id: Uuid,
     pub server_id: Uuid,
     pub parent_id: Option<Uuid>,
+    pub last_message_id: Option<Uuid>,
     #[sea_orm(column_type = "Text")]
     pub kind: String,
     #[sea_orm(column_type = "Text")]
@@ -95,19 +96,10 @@ impl Related<super::webhooks::Entity> for Entity {
     }
 }
 
-impl Related<super::users::Entity> for Entity {
-    fn to() -> RelationDef {
-        super::read_states::Relation::Users.def()
-    }
-    fn via() -> Option<RelationDef> {
-        Some(super::read_states::Relation::Channels.def().rev())
-    }
-}
-
 #[async_trait]
 impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
-    where 
+    where
         C: ConnectionTrait,
     {
         if insert {

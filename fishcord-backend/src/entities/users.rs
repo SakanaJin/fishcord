@@ -14,6 +14,8 @@ pub struct Model {
     #[sea_orm(column_type = "Text", nullable)]
     pub display_name: Option<String>,
     #[sea_orm(column_type = "Text", nullable)]
+    pub bio: Option<String>,
+    #[sea_orm(column_type = "Text", nullable)]
     pub avatar_key: Option<String>,
     pub is_bot: bool,
     pub created_at: DateTimeWithTimeZone,
@@ -25,8 +27,12 @@ pub enum Relation {
     Attachments,
     #[sea_orm(has_many = "super::channel_overwrites::Entity")]
     ChannelOverwrites,
+    #[sea_orm(has_many = "super::emojis::Entity")]
+    Emojis,
     #[sea_orm(has_many = "super::invites::Entity")]
     Invites,
+    #[sea_orm(has_many = "super::message_reactions::Entity")]
+    MessageReactions,
     #[sea_orm(has_many = "super::message_user_mentions::Entity")]
     MessageUserMentions,
     #[sea_orm(has_many = "super::messages::Entity")]
@@ -59,9 +65,21 @@ impl Related<super::channel_overwrites::Entity> for Entity {
     }
 }
 
+impl Related<super::emojis::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Emojis.def()
+    }
+}
+
 impl Related<super::invites::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::Invites.def()
+    }
+}
+
+impl Related<super::message_reactions::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::MessageReactions.def()
     }
 }
 
@@ -113,15 +131,6 @@ impl Related<super::webhooks::Entity> for Entity {
     }
 }
 
-impl Related<super::channels::Entity> for Entity {
-    fn to() -> RelationDef {
-        super::read_states::Relation::Channels.def()
-    }
-    fn via() -> Option<RelationDef> {
-        Some(super::read_states::Relation::Users.def().rev())
-    }
-}
-
 impl Related<super::messages::Entity> for Entity {
     fn to() -> RelationDef {
         super::message_user_mentions::Relation::Messages.def()
@@ -134,12 +143,12 @@ impl Related<super::messages::Entity> for Entity {
 #[async_trait]
 impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
-    where 
+    where
         C: ConnectionTrait,
     {
         if insert {
             self.created_at = Set(chrono::Utc::now().into());
         }
-        Ok(self) 
+        Ok(self)
     }
 }

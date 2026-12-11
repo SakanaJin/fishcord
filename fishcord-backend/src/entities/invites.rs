@@ -4,8 +4,6 @@ use sea_orm::entity::prelude::*;
 use sea_orm::Set;
 use async_trait::async_trait;
 
-//use crate::utils::kronii;
-
 #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
 #[sea_orm(table_name = "invites")]
 pub struct Model {
@@ -69,13 +67,11 @@ impl Related<super::users::Entity> for Entity {
 #[async_trait]
 impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
-    where 
+    where
         C: ConnectionTrait,
     {
         if insert {
             self.created_at = Set(chrono::Utc::now().into());
-            // don't know if I want use to set this expiration or not
-            // self.expires_at = Set(kronii::get_expiration(24 * 7, 0, 0).into()) // one week
         }
         Ok(self)
     }

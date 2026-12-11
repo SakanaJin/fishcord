@@ -62,7 +62,7 @@ impl Related<super::users::Entity> for Entity {
 #[async_trait]
 impl ActiveModelBehavior for ActiveModel {
     async fn before_save<C>(mut self, _db: &C, insert: bool) -> Result<Self, DbErr>
-    where 
+    where
         C: ConnectionTrait,
     {
         if insert {
@@ -71,22 +71,20 @@ impl ActiveModelBehavior for ActiveModel {
         }
         Ok(self)
     }
-
     async fn after_delete<C>(self, _db: &C) -> Result<Self, DbErr>
-    where 
+    where
         C: ConnectionTrait,
     {
-        // delete stored file
         let file_path = self.storage_key.as_ref();
         if let Err(err) = tokio::fs::remove_file(file_path).await {
             if err.kind() != std::io::ErrorKind::NotFound {
-                return Err(DbErr::Custom(format!(
-                    "Failed to delete file '{}': {}",
-                    file_path, err
-                )));
+                return Err(
+                    DbErr::Custom(
+                        format!("Failed to delete file '{}': {}", file_path, err),
+                    ),
+                );
             }
         }
-        
         Ok(self)
     }
 }

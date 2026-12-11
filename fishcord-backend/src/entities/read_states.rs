@@ -9,6 +9,7 @@ pub struct Model {
     pub user_id: Uuid,
     #[sea_orm(primary_key, auto_increment = false)]
     pub channel_id: Uuid,
+    pub server_id: Uuid,
     pub last_read_message_id: Option<Uuid>,
     pub mention_count: i32,
 }
@@ -24,6 +25,14 @@ pub enum Relation {
     )]
     Channels,
     #[sea_orm(
+        belongs_to = "super::servers::Entity",
+        from = "Column::ServerId",
+        to = "super::servers::Column::Id",
+        on_update = "NoAction",
+        on_delete = "Cascade",
+    )]
+    Servers,
+    #[sea_orm(
         belongs_to = "super::users::Entity",
         from = "Column::UserId",
         to = "super::users::Column::Id",
@@ -36,6 +45,12 @@ pub enum Relation {
 impl Related<super::channels::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::Channels.def()
+    }
+}
+
+impl Related<super::servers::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::Servers.def()
     }
 }
 
