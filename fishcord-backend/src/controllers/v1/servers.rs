@@ -2,7 +2,7 @@ use axum::{
     Router, 
     Json,
     extract::{State, Path, Query, Multipart},
-    routing::{get, post, delete, put},
+    routing::{get, post, delete as del, put},
 };
 use sea_orm::{ 
     ActiveValue::Set, ColumnTrait, ActiveModelTrait, Condition, DatabaseConnection, EntityTrait, ExprTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
@@ -13,7 +13,9 @@ use uuid::Uuid;
 use super::dtos::{
     ServerGetDto,
     ServerInfoDto,
+    ServerUpdateDto,
 };
+use super::gateway::event;
 use crate::{
     auth::AuthUser, controllers::v1::dtos::ServerCreateDto, entities::{channels, read_states, roles, server_members, servers}, state::AppState, utils::{
         Response, access::{effective, require_member, require_outranks, require_server, server_overwrites,}, perms::{self, Perms}}
@@ -23,6 +25,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/:id", get(get_by_id))
         .route("/me", get(my_servers))
+        .route("/", post(create))
+        .route("/:id", put(update))
 }
 
 // returns a ServerGetDto with the channels the user is allowed to see
@@ -212,3 +216,42 @@ pub async fn create(
         )   
     )
 } 
+
+// PUT /api/v1/servers/:id
+pub async fn update(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(dto): Json<ServerCreateDto>
+) -> Result<Response<ServerUpdateDto>, Response> {
+    let ctx = require_member(&state.db, id, auth.user.id).await?;
+    require_server(&ctx, Perms::MANAGE_SERVER)?;
+    if dto.name.trim().is_empty() {
+        return Err(Response::bad_form_field("name", "cannot be empty"));
+    }
+    let server = servers::Entity::find_by_id(id)
+        .one(&state.db)
+        .await?
+        .ok_or(Response::notfound())?;
+    let mut server_active: servers::ActiveModel = server.into();
+    server_active.name = Set(dto.name.trim().to_string());
+    let server_updated = server_active.update(&state.db).await?;
+    state.gw_v1.dispatch_server(id, &event("SERVER_UPDATE", &ServerUpdateDto::from(server_updated.clone())));
+    Ok(Response::ok(server_updated.into()))
+}
+
+// DELETE /api/v1/servers/:id
+pub async fn delete(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>
+) -> Result<Response, Response> {
+    let ctx = require_member(&state.db, id, auth.user.id).await?;
+    if !ctx.is_owner {
+        return Err(Response::forbidden());
+    }
+    state.gw_v1.dispatch_server(id, &event("SERVER_DELETE", &serde_json::json!({"id": id})));
+    servers::Entity::delete_by_id(id).exec(&state.db).await?;
+    state.gw_v1.drop_server(id);
+    Ok(Response::ok(()))
+}

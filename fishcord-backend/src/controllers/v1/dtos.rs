@@ -102,6 +102,21 @@ pub struct ServerCreateDto {
     pub name: String,
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct ServerUpdateDto {
+    pub name: String,
+    pub icon_key: Option<String>,
+}
+
+impl From<servers::Model> for ServerUpdateDto {
+    fn from(server: servers::Model) -> Self {
+        Self {
+            name: server.name,
+            icon_key: server.icon_key,
+        }
+    }
+}
+
 // [ channels ] /////////////////////////////////////////////////////////////////////////////////////////
 
 #[derive(Deserialize, Serialize)]
