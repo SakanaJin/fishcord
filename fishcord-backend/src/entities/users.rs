@@ -147,6 +147,9 @@ impl ActiveModelBehavior for ActiveModel {
         C: ConnectionTrait,
     {
         if insert {
+            if self.id.is_not_set() {
+                self.id = Set(uuid::Uuid::now_v7());
+            }
             self.created_at = Set(chrono::Utc::now().into());
         }
         Ok(self)

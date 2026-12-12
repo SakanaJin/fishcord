@@ -5,7 +5,7 @@ use axum::{
     routing::{get, post, delete as del, put},
 };
 use sea_orm::{ 
-    ActiveValue::Set, ColumnTrait, ActiveModelTrait, Condition, DatabaseConnection, EntityTrait, ExprTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
+    ActiveValue::Set, ColumnTrait, ActiveModelTrait, Condition, DatabaseConnection, TransactionTrait, EntityTrait, QueryTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
 };
 use sea_orm::sea_query::Expr;
 use uuid::Uuid;
@@ -14,11 +14,14 @@ use super::dtos::{
     ServerGetDto,
     ServerInfoDto,
     ServerUpdateDto,
+    ServerCreateDto,
+    MemberGetDto,
+    MemberUpdateDto,
 };
 use super::gateway::event;
 use crate::{
-    auth::AuthUser, controllers::v1::dtos::ServerCreateDto, entities::{channels, read_states, roles, server_members, servers}, state::AppState, utils::{
-        Response, access::{effective, require_member, require_outranks, require_server, server_overwrites,}, perms::{self, Perms}}
+    auth::AuthUser, controllers::v1::dtos::BanDto, entities::{bans, channel_overwrites, channels, member_roles, notification_settings, read_states, roles, server_members, servers, users}, state::AppState, utils::{
+        Response, access::{effective, load_ctxs, require_member, require_outranks, require_server, server_overwrites,}, perms::{self, Perms}}
 };
 
 pub fn router() -> Router<AppState> {
@@ -27,6 +30,13 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(my_servers))
         .route("/", post(create))
         .route("/:id", put(update))
+        .route("/:id", del(delete))
+        .route("/:id/members", get(members))
+        .route("/:id/profile", put(update_profile))
+        .route("/:id/leave", post(leave))
+        .route("/:server_id/members/:target_id", del(kick))
+        .route("/:server_id/bans/:target_id", post(ban))
+        .route("/:server_id/bans/:target_id", del(unban))
 }
 
 // returns a ServerGetDto with the channels the user is allowed to see
@@ -50,6 +60,7 @@ pub async fn get_server(db: &DatabaseConnection, server_id: Uuid, user_id: Uuid)
         .collect();
     let read_states = read_states::Entity::find()
         .filter(read_states::Column::ChannelId.is_in(channels.iter().map(|c| c.id)))
+        .filter(read_states::Column::UserId.eq(user_id))
         .all(db)
         .await?;
     let server_dto = ServerGetDto {
@@ -107,13 +118,12 @@ pub async fn create(
     }
 
     let sid = Uuid::now_v7();
-    let now = chrono::Utc::now();
     let server_active = servers::ActiveModel {
         id: Set(sid),
-        name: Set(dto.name),
+        name: Set(dto.name.trim().to_string()),
         owner_id: Set(auth.user.id),
-        created_at: Set(now.into()),
         icon_key: Set(None),
+        ..Default::default()
     };
     let everyone_role_active = roles::ActiveModel {
         id: Set(sid),
@@ -122,15 +132,14 @@ pub async fn create(
         color: Set(None),
         permissions: Set(perms::default_everyone().bits() as i64),
         position: Set(0),
-        created_at: Set(now.into()),
+        ..Default::default()
     };
     let server_members_active = server_members::ActiveModel {
         server_id: Set(sid),
         user_id: Set(auth.user.id),
         nickname: Set(None),
-        avatar_key: Set(None),
-        joined_at: Set(now.into()),
         timeout_until: Set(None),
+        ..Default::default()
     };
     let tid = Uuid::now_v7();
     let vid = Uuid::now_v7();
@@ -143,7 +152,7 @@ pub async fn create(
         topic: Set(None),
         position: Set(0),
         id: Set(tid),
-        created_at: Set(now.into()),
+        ..Default::default()
     };
     let voice_category_active = channels::ActiveModel {
         server_id: Set(sid),
@@ -154,7 +163,7 @@ pub async fn create(
         topic: Set(None),
         position: Set(1),
         id: Set(vid),
-        created_at: Set(now.into()),
+        ..Default::default()
     };
     let text_general_active = channels::ActiveModel {
         server_id: Set(sid),
@@ -177,23 +186,15 @@ pub async fn create(
         ..Default::default()
     };
 
-    let (
-        server_inserted, 
-        everyone_role_inserted, 
-        _server_members_inserted, 
-        text_category_inserted, 
-        voice_category_inserted, 
-        text_general_inserted, 
-        voice_general_inserted
-    ) = tokio::try_join!(
-        server_active.insert(&state.db),
-        everyone_role_active.insert(&state.db),
-        server_members_active.insert(&state.db),
-        text_category_active.insert(&state.db),
-        voice_category_active.insert(&state.db),
-        text_general_active.insert(&state.db),
-        voice_general_active.insert(&state.db),
-    )?;
+    let txn = state.db.begin().await?;
+    let server_inserted = server_active.insert(&txn).await?;
+    let everyone_role_inserted = everyone_role_active.insert(&txn).await?;
+    server_members_active.insert(&txn).await?;
+    let text_category_inserted = text_category_active.insert(&txn).await?;
+    let voice_category_inserted = voice_category_active.insert(&txn).await?;
+    let text_general_inserted = text_general_active.insert(&txn).await?;
+    let voice_general_inserted = voice_general_active.insert(&txn).await?;
+    txn.commit().await?;
 
     state.gw_v1.subscribe_user(auth.user.id, sid);
     Ok(
@@ -250,8 +251,187 @@ pub async fn delete(
     if !ctx.is_owner {
         return Err(Response::forbidden());
     }
-    state.gw_v1.dispatch_server(id, &event("SERVER_DELETE", &serde_json::json!({"id": id})));
     servers::Entity::delete_by_id(id).exec(&state.db).await?;
+    state.gw_v1.dispatch_server(id, &event("SERVER_DELETE", &serde_json::json!({"id": id})));
     state.gw_v1.drop_server(id);
+    Ok(Response::ok(()))
+}
+
+// GET /api/v1/servers/:id/members
+pub async fn members(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>
+) -> Result<Response<Vec<MemberGetDto>>, Response> {
+    require_member(&state.db, id, auth.user.id).await?;
+    let rows = server_members::Entity::find()
+        .filter(server_members::Column::ServerId.eq(id))
+        .find_also_related(users::Entity)
+        .find_also_related(member_roles::Entity)
+        .order_by_asc(server_members::Column::UserId)
+        .consolidate()
+        .all(&state.db)
+        .await?;
+
+    let members: Vec<MemberGetDto> = rows
+        .into_iter()
+        .filter_map(|row| MemberGetDto::try_from(row).ok())
+        .collect();
+
+    Ok(Response::ok(members))
+}
+
+// PUT /api/v1/servers/:id/profile
+pub async fn update_profile(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(dto): Json<MemberUpdateDto>
+) -> Result<Response<MemberGetDto>, Response> {
+    require_member(&state.db, id, auth.user.id).await?;
+    if dto.nickname.trim().is_empty() {
+        return Err(Response::bad_form_field("nickname", "cannot be empty"));
+    }
+    let member = server_members::Entity::find()
+        .filter(server_members::Column::UserId.eq(auth.user.id))
+        .filter(server_members::Column::ServerId.eq(id))
+        .one(&state.db)
+        .await?
+        .ok_or(Response::notfound())?;
+
+    let mut member_active: server_members::ActiveModel = member.into();
+    member_active.nickname = Set(Some(dto.nickname.trim().to_string()));
+    let member_inserted = member_active.insert(&state.db).await?;
+    let roles = member_roles::Entity::find()
+        .filter(member_roles::Column::UserId.eq(auth.user.id))
+        .filter(member_roles::Column::ServerId.eq(id))
+        .all(&state.db)
+        .await?;
+
+    let member_dto = MemberGetDto::try_from((member_inserted, vec![auth.user], roles)).unwrap();
+    state.gw_v1.dispatch_server(id, &event("MEMBER_UPDATE", &member_dto));
+    Ok(Response::ok(member_dto))
+}
+
+pub async fn remove_member(state: &AppState, server_id: Uuid, user_id: Uuid) -> Result<(), Response> {
+    let txn = state.db.begin().await?;
+    let res = server_members::Entity::delete_by_id((server_id, user_id)).exec(&txn).await?;
+    if res.rows_affected == 0 {
+        return Err(Response::notfound());
+    }
+    let res = channel_overwrites::Entity::delete_many()
+        .filter(channel_overwrites::Column::UserId.eq(user_id))
+        .filter(
+            channel_overwrites::Column::ChannelId.in_subquery(
+                channels::Entity::find()            
+                    .select_only()
+                    .column(channels::Column::Id)
+                    .filter(channels::Column::ServerId.eq(server_id))
+                    .into_query(),
+            ),
+        )
+        .exec(&txn)
+        .await?;
+    if res.rows_affected == 0 {
+        return Err(Response::notfound());
+    }
+    let res = read_states::Entity::delete_many()
+        .filter(read_states::Column::UserId.eq(user_id))
+        .filter(
+            read_states::Column::ChannelId.in_subquery(
+                channels::Entity::find()
+                    .select_only()
+                    .column(channels::Column::Id)
+                    .filter(channels::Column::ServerId.eq(server_id))
+                    .into_query(),
+            ),
+        )
+        .exec(&txn)
+        .await?;
+    if res.rows_affected == 0 {
+        return Err(Response::notfound());
+    }
+    let res = notification_settings::Entity::delete_many()
+        .filter(notification_settings::Column::UserId.eq(user_id))
+        .filter(notification_settings::Column::ServerId.eq(server_id))
+        .exec(&txn)
+        .await?;
+    if res.rows_affected == 0 {
+        return Err(Response::notfound());
+    }
+    txn.commit().await?;
+    state.gw_v1.dispatch_server(server_id, &event("MEMBER_REMOVE", &serde_json::json!({"server_id": server_id, "user_id": user_id})));
+    state.gw_v1.send_to_user(user_id, &event("SERVER_REMOVE", &serde_json::json!({"server_id": server_id})));
+    state.gw_v1.unsubscribe_user(user_id, server_id);
+    Ok(())
+}
+
+// POST /api/v1/servers/:id/leave
+pub async fn leave(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>
+) -> Result<Response, Response> {
+    let ctx = require_member(&state.db, id, auth.user.id).await?;
+    if ctx.is_owner {
+        return Err(Response::bad_request("Bro you're the owner you cant leave"));
+    }
+    remove_member(&state, id, auth.user.id).await?;
+    Ok(Response::ok(()))
+}
+
+// DELETE /api/v1/servers/:server_id/members/:target_id
+pub async fn kick(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((server_id, target_id)): Path<(Uuid, Uuid)>
+) -> Result<Response, Response> {
+    let actor_ctx = require_member(&state.db, server_id, auth.user.id).await?;
+    require_server(&actor_ctx, Perms::KICK_MEMBERS)?;
+    if target_id == auth.user.id {
+        return Err(Response::bad_request("stop kicking yourself"));
+    }
+    let target_ctx = require_member(&state.db, server_id, target_id).await.map_err(|_| Response::notfound())?;
+    require_outranks(&actor_ctx, &target_ctx)?;
+    remove_member(&state, server_id, target_id).await?;
+    Ok(Response::ok(()))
+}
+
+// POST /api/v1/servers/:server_id/bans/:target_id
+pub async fn ban(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((server_id, target_id)): Path<(Uuid, Uuid)>,
+    Json(dto): Json<BanDto>
+) -> Result<Response, Response> {
+    let actor_ctx = require_member(&state.db, server_id, auth.user.id).await?;
+    require_server(&actor_ctx, Perms::BAN_MEMBERS)?;
+    if target_id == auth.user.id {
+        return Err(Response::bad_request("Why?"));
+    }
+    let target_ctx = load_ctxs(&state.db, server_id, &[target_id]).await?.remove(&target_id);
+    if let Some(t) = &target_ctx {
+        require_outranks(&actor_ctx, t)?;
+    }
+    let ban_active = bans::ActiveModel{
+        user_id: Set(target_id),
+        server_id: Set(server_id),
+        banned_by: Set(Some(auth.user.id)),
+        reason: Set(Some(dto.reason)),
+        ..Default::default()
+    };
+    ban_active.insert(&state.db).await?;
+    Ok(Response::ok(()))
+}
+
+// DELETE /api/v1/servers/:server_id/bans/:target_id
+pub async fn unban(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((server_id, target_id)): Path<(Uuid, Uuid)>
+) -> Result<Response, Response> {
+    let actor_ctx = require_member(&state.db, server_id, auth.user.id).await?;
+    require_server(&actor_ctx, Perms::BAN_MEMBERS)?;
+    bans::Entity::delete_by_id((server_id, target_id)).exec(&state.db).await?;
     Ok(Response::ok(()))
 }

@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+use chrono::{DateTime, Utc};
 
-use crate::entities::{channels, read_states, roles, servers, users};
+use crate::entities::{channels, member_roles, read_states, roles, server_members, servers, users};
 
 // [ websocket ] ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -62,6 +63,50 @@ pub struct LoginResponseDto {
     pub user: UserGetDto,
 }
 
+// [ server members ] ///////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct MemberGetDto {
+    pub id: Uuid,
+    pub username: String,
+    pub display_name: Option<String>,
+    pub nickname: Option<String>,
+    pub avatar_key: Option<String>,
+    pub is_bot: bool,
+    pub joined_at: DateTime<Utc>,
+    pub role_ids: Vec<Uuid>,
+}
+
+type ConsolidatedMemberRow = (
+    server_members::Model,
+    Vec<users::Model>,
+    Vec<member_roles::Model>,
+);
+
+impl TryFrom<ConsolidatedMemberRow> for MemberGetDto {
+    type Error = ();
+
+    fn try_from((member, users, member_roles): ConsolidatedMemberRow) -> Result<Self, Self::Error> {
+        let user = users.into_iter().next().ok_or(())?;
+
+        Ok(Self {
+            id: user.id,
+            username: user.username,
+            display_name: user.display_name,
+            nickname: member.nickname,
+            avatar_key: user.avatar_key,
+            is_bot: user.is_bot,
+            joined_at: member.joined_at.into(),
+            role_ids: member_roles.into_iter().map(|mr| mr.role_id).collect(),
+        })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct MemberUpdateDto {
+    pub nickname: String,
+}
+
 // [ servers ] //////////////////////////////////////////////////////////////////////////////////////////
 
 #[derive(Deserialize, Serialize)]
@@ -104,6 +149,7 @@ pub struct ServerCreateDto {
 
 #[derive(Deserialize, Serialize)]
 pub struct ServerUpdateDto {
+    pub id: Uuid,
     pub name: String,
     pub icon_key: Option<String>,
 }
@@ -111,10 +157,16 @@ pub struct ServerUpdateDto {
 impl From<servers::Model> for ServerUpdateDto {
     fn from(server: servers::Model) -> Self {
         Self {
+            id: server.id,
             name: server.name,
             icon_key: server.icon_key,
         }
     }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct BanDto {
+    pub reason: String,
 }
 
 // [ channels ] /////////////////////////////////////////////////////////////////////////////////////////

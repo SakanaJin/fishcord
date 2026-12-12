@@ -72,7 +72,9 @@ impl ActiveModelBehavior for ActiveModel {
         C: ConnectionTrait,
     {
         if insert {
-            self.id = Set(uuid::Uuid::now_v7());
+            if self.id.is_not_set() {
+                self.id = Set(uuid::Uuid::now_v7());
+            }
         }
         Ok(self)
     }

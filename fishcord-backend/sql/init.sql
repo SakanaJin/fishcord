@@ -61,7 +61,6 @@ CREATE TABLE server_members (
     server_id     uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
     user_id       uuid NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
     nickname      text,
-    avatar_key    text,
     joined_at     timestamptz NOT NULL DEFAULT now(),
     timeout_until timestamptz,
     PRIMARY KEY (server_id, user_id)

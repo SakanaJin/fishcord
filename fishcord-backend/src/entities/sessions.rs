@@ -45,7 +45,9 @@ impl ActiveModelBehavior for ActiveModel {
         C: ConnectionTrait,
     {
         if insert {
-            self.id = Set(uuid::Uuid::now_v7());
+            if self.id.is_not_set() {
+                self.id = Set(uuid::Uuid::now_v7());
+            }
             self.expires_at = Set(kronii::get_expiration(24 * 7, 0, 0).into());
             self.created_at = Set(chrono::Utc::now().into());
         }

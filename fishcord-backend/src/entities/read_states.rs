@@ -29,7 +29,7 @@ pub enum Relation {
         from = "Column::ServerId",
         to = "super::servers::Column::Id",
         on_update = "NoAction",
-        on_delete = "Cascade",
+        on_delete = "Cascade"
     )]
     Servers,
     #[sea_orm(

@@ -13,8 +13,6 @@ pub struct Model {
     pub user_id: Uuid,
     #[sea_orm(column_type = "Text", nullable)]
     pub nickname: Option<String>,
-    #[sea_orm(column_type = "Text", nullable)]
-    pub avatar_key: Option<String>,
     pub joined_at: DateTimeWithTimeZone,
     pub timeout_until: Option<DateTimeWithTimeZone>,
 }
