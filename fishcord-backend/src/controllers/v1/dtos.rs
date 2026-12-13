@@ -196,6 +196,29 @@ impl From<channels::Model> for ChannelGetDto {
     }
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct ChannelCreateDto {
+    pub name: String,
+    pub kind: String,
+    pub parent_id: Option<Uuid>,
+    pub topic: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ChannelUpdateDto {
+    pub name: Option<String>,
+    pub topic: Option<String>,
+    pub position: Option<i32>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct OverwriteCreateUpdateDto {
+    pub role_id: Option<Uuid>,
+    pub user_id: Option<Uuid>,
+    pub allow: String,
+    pub deny: String,
+}
+
 // [ invites ] //////////////////////////////////////////////////////////////////////////////////////////
 
 

@@ -1,13 +1,12 @@
 use axum::{
     Router, 
     Json,
-    extract::{State, Path, Query, Multipart},
+    extract::{State, Path,},
     routing::{get, post, delete as del, put},
 };
 use sea_orm::{ 
-    ActiveValue::Set, ColumnTrait, ActiveModelTrait, Condition, DatabaseConnection, TransactionTrait, EntityTrait, QueryTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
+    ActiveValue::Set, ColumnTrait, ActiveModelTrait, DatabaseConnection, TransactionTrait, EntityTrait, QueryTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
 };
-use sea_orm::sea_query::Expr;
 use uuid::Uuid;
 
 use super::dtos::{
@@ -17,10 +16,11 @@ use super::dtos::{
     ServerCreateDto,
     MemberGetDto,
     MemberUpdateDto,
+    BanDto,
 };
 use super::gateway::event;
 use crate::{
-    auth::AuthUser, controllers::v1::dtos::BanDto, entities::{bans, channel_overwrites, channels, member_roles, notification_settings, read_states, roles, server_members, servers, users}, state::AppState, utils::{
+    auth::AuthUser, entities::{bans, channel_overwrites, channels, member_roles, notification_settings, read_states, roles, server_members, servers, users}, state::AppState, utils::{
         Response, access::{effective, load_ctxs, require_member, require_outranks, require_server, server_overwrites,}, perms::{self, Perms}}
 };
 
