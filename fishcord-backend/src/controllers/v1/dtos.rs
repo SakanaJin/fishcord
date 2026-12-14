@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
 
-use crate::entities::{channels, member_roles, read_states, roles, server_members, servers, users};
+use crate::entities::{attachments, messages, channels, message_role_mentions, message_user_mentions, member_roles, message_reactions, read_states, roles, server_members, servers, users};
 
 // [ websocket ] ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -10,7 +10,7 @@ use crate::entities::{channels, member_roles, read_states, roles, server_members
 
 // [ pagination ] ///////////////////////////////////////////////////////////////////////////////////////
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct PaginationDto {
     pub current_page: u64,
     pub total_pages: u64,
@@ -19,11 +19,23 @@ pub struct PaginationDto {
     pub has_more: bool,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MessagePaginationDto {
+    pub page_size: u64,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum AnyPagination {
+    Message(MessagePaginationDto),
+    Standard(PaginationDto),
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct PageDto<T> {
     pub items: Vec<T>,
-    pub pagination: PaginationDto
+    pub pagination: AnyPagination,
 }
 
 // [ users and auth ] ///////////////////////////////////////////////////////////////////////////////////
@@ -35,7 +47,7 @@ pub struct UserGetDto {
     pub display_name: Option<String>,
     pub avatar_key: Option<String>,
     pub is_bot: bool,
-    pub created_at: String,
+    pub created_at: DateTime<Utc>,
 }
 
 impl From<users::Model> for UserGetDto {
@@ -46,7 +58,7 @@ impl From<users::Model> for UserGetDto {
             display_name: u.display_name,
             avatar_key: u.avatar_key,
             is_bot: u.is_bot,
-            created_at: u.created_at.to_string(),
+            created_at: u.created_at.into(),
         }
     }
 }
@@ -114,7 +126,7 @@ pub struct ServerInfoDto {
     pub id: Uuid,
     pub name: String,
     pub icon_key: Option<String>,
-    pub created_at: String,
+    pub created_at: DateTime<Utc>,
     pub read_states: Vec<ReadStateGetDto>,
 }
 
@@ -124,7 +136,7 @@ impl From<(servers::Model, Vec<read_states::Model>)> for ServerInfoDto {
             id: server.id,
             name: server.name,
             icon_key: server.icon_key,
-            created_at: server.created_at.to_string(),
+            created_at: server.created_at.into(),
             read_states: read_states.into_iter().map(|rs| rs.into()).collect(),
         }
     }
@@ -135,7 +147,7 @@ pub struct ServerGetDto {
     pub id: Uuid,
     pub name: String,
     pub icon_key: Option<String>,
-    pub created_at: String,
+    pub created_at: DateTime<Utc>,
     pub roles: Vec<RoleGetDto>,
     pub channels: Vec<ChannelGetDto>,
     pub read_states: Option<Vec<ReadStateGetDto>>,
@@ -179,7 +191,7 @@ pub struct ChannelGetDto {
     pub position: i32,
     pub kind: String,
     pub topic: Option<String>,
-    pub created_at: String,
+    pub created_at: DateTime<Utc>,
 }
 
 impl From<channels::Model> for ChannelGetDto {
@@ -190,7 +202,7 @@ impl From<channels::Model> for ChannelGetDto {
             position: channel.position,
             kind: channel.kind,
             topic: channel.topic,
-            created_at: channel.created_at.to_string(),
+            created_at: channel.created_at.into(),
             last_message_id: channel.last_message_id,
         }
     }
@@ -219,6 +231,119 @@ pub struct OverwriteCreateUpdateDto {
     pub deny: String,
 }
 
+// [ messages ] /////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize, Debug, Default, PartialEq)]
+pub struct MentionsDto {
+    pub users: Vec<Uuid>,
+    pub roles: Vec<Uuid>,
+    pub everyone: Option<bool>,
+}
+
+type ConsolidatedMentionsRow = (
+    Vec<message_role_mentions::Model>,
+    Vec<message_user_mentions::Model>,
+);
+
+impl From<ConsolidatedMentionsRow> for MentionsDto {
+    fn from((role_mentions, user_mentions): ConsolidatedMentionsRow) -> Self {
+        Self {
+            users: user_mentions.into_iter().map(|um| um.user_id).collect(),
+            roles: role_mentions.into_iter().map(|rm| rm.role_id).collect(),
+            everyone: None,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct AttachmentGetDto {
+    pub id: Uuid,
+    pub filename: String,
+    pub content_type: String,
+    pub size_bytes: i64,
+    pub width: Option<i32>,      
+    pub height: Option<i32>,
+    pub url: String,             
+    pub thumbnail_url: Option<String>,
+}
+
+impl From<attachments::Model> for AttachmentGetDto {
+    fn from(a: attachments::Model) -> Self {
+        Self {
+            id: a.id,
+            filename: a.filename,
+            content_type: a.content_type,
+            size_bytes: a.size_bytes,
+            width: a.width,
+            height: a.height,
+            url: a.storage_key,
+            thumbnail_url: a.thumbnail_key,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ReactionGetDto {
+    pub message_id: Uuid,
+    pub user_id: Uuid,
+    pub emoji: String,
+    pub created_at: DateTime<Utc>,
+}
+
+impl From<message_reactions::Model> for ReactionGetDto {
+    fn from(mr: message_reactions::Model) -> Self {
+        Self {
+            message_id: mr.message_id,
+            user_id: mr.user_id,
+            emoji: mr.emoji,
+            created_at: mr.created_at.into(),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct MessageGetDto {
+    pub id: Uuid,
+    pub channel_id: Uuid, //channel or user's dm
+    pub author_id: Option<Uuid>,
+    pub content: String, 
+    pub reply_to_id: Option<Uuid>,
+    pub pinned: bool,
+    pub mentions_everyone: bool,
+    pub edited_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub attachments: Vec<AttachmentGetDto>,
+    pub reactions: Vec<ReactionGetDto>,
+    pub mentions: MentionsDto,
+}
+
+type ConsolidatedMessageRow = (
+    messages::Model,
+    Vec<attachments::Model>,
+    Vec<message_reactions::Model>,
+    Vec<message_role_mentions::Model>,
+    Vec<message_user_mentions::Model>,
+);
+
+impl From<ConsolidatedMessageRow> for MessageGetDto {
+    fn from((message, attachments, reactions, role_mentions, user_mentions): ConsolidatedMessageRow) -> Self {
+        Self {
+            id: message.id,
+            channel_id: message.channel_id,
+            author_id: message.author_id,
+            content: message.content,
+            reply_to_id: message.reply_to_id,
+            pinned: message.pinned,
+            mentions_everyone: message.mention_everyone,
+            edited_at: message.edited_at.map(Into::into),
+            created_at: message.created_at.into(),
+            attachments: attachments.into_iter().map(|a| a.into()).collect(),
+            reactions: reactions.into_iter().map(|r| r.into()).collect(),
+            mentions: (role_mentions, user_mentions).into(),
+        }
+    }
+}
+
 // [ invites ] //////////////////////////////////////////////////////////////////////////////////////////
 
 
@@ -232,7 +357,7 @@ pub struct RoleGetDto {
     pub color: Option<i32>,
     pub permissions: String,
     pub position: i32,
-    pub created_at: String,
+    pub created_at: DateTime<Utc>,
 }
 
 impl From<roles::Model> for RoleGetDto {
@@ -243,7 +368,7 @@ impl From<roles::Model> for RoleGetDto {
             color: r.color,
             permissions: r.permissions.to_be_bytes().iter().map(|b| format!("{:02x}", b)).collect(),
             position: r.position,
-            created_at: r.created_at.to_string(),
+            created_at: r.created_at.into(),
         }
     }
 }

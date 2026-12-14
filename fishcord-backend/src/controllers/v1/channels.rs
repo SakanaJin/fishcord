@@ -21,6 +21,8 @@ use crate::{
         Response, access::{channel_access, require_member, require_server,}, perms::{Perms}}
 };
 
+const MAX_NAME_LENGTH: usize = 100;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/servers/:id", post(create))
@@ -28,6 +30,17 @@ pub fn router() -> Router<AppState> {
         .route("/:id", del(delete))
         .route("/:id/overwrites", put(put_overwrite))
         .route("/:channel_id/overwrites/:target_id", del(delete_overwrite))
+}
+
+fn check_name(name: &str) -> Result<String, Response> {
+    let s = name.trim();
+    if s.is_empty() {
+        return Err(Response::bad_form_field("name", "cannot be empty"));
+    }
+    if s.chars().count() > MAX_NAME_LENGTH {
+        return Err(Response::bad_form_field("name", format!("name too long: >{MAX_NAME_LENGTH}")));
+    }
+    Ok(s.to_string())
 }
 
 // POST /api/v1/channels/servers/:id
@@ -42,9 +55,7 @@ pub async fn create(
     if !matches!(dto.kind.as_str(), "text" | "voice" | "category") {
         return Err(Response::bad_request("how did you do that ?"));
     }
-    if dto.name.trim().is_empty() {
-        return Err(Response::bad_form_field("name", "cannot be empty"));
-    }
+    let name = check_name(&dto.name)?;
     if let Some(parent_id) = dto.parent_id {
         if dto.kind == "category" {
             return Err(Response::bad_request("category cannot be nested"));
@@ -58,7 +69,7 @@ pub async fn create(
         server_id: Set(id),
         parent_id: Set(dto.parent_id),
         kind: Set(dto.kind),
-        name: Set(dto.name),
+        name: Set(name),
         topic: Set(dto.topic),
         ..Default::default()
     };
@@ -82,9 +93,7 @@ pub async fn update(
         .ok_or(Response::notfound())?;
     let mut channel_active: channels::ActiveModel = channel.into();
     if let Some(name) = dto.name {
-        if name.trim().is_empty() {
-            return Err(Response::bad_form_field("name", "cannot be empty"));
-        }
+        let name = check_name(&name)?;
         channel_active.name = Set(name);
     }
     channel_active.topic = Set(dto.topic);

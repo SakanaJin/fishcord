@@ -24,6 +24,8 @@ use crate::{
         Response, access::{effective, load_ctxs, require_member, require_outranks, require_server, server_overwrites,}, perms::{self, Perms}}
 };
 
+const MAX_NAME_LENGTH: usize = 100;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/:id", get(get_by_id))
@@ -37,6 +39,17 @@ pub fn router() -> Router<AppState> {
         .route("/:server_id/members/:target_id", del(kick))
         .route("/:server_id/bans/:target_id", post(ban))
         .route("/:server_id/bans/:target_id", del(unban))
+}
+
+fn check_name(name: &str, field: &str) -> Result<String, Response> {
+    let s = name.trim();
+    if s.is_empty() {
+        return Err(Response::bad_form_field(field.to_string(), "cannot be empty"));
+    }
+    if s.chars().count() > MAX_NAME_LENGTH {
+        return Err(Response::bad_form_field(field.to_string(), "too long: >{MAX_NAME_LENGTH}"));
+    }
+    Ok(s.to_string())
 }
 
 // returns a ServerGetDto with the channels the user is allowed to see
@@ -67,7 +80,7 @@ pub async fn get_server(db: &DatabaseConnection, server_id: Uuid, user_id: Uuid)
         id: server_id,
         name: server.name,
         icon_key: server.icon_key,
-        created_at: server.created_at.to_string(),
+        created_at: server.created_at.into(),
         roles: roles.into_iter().map(|r| r.into()).collect(),
         channels: channels.into_iter().map(|c| c.into()).collect(),
         read_states: Some(read_states.into_iter().map(|rs| rs.into()).collect()),
@@ -113,14 +126,12 @@ pub async fn create(
     auth: AuthUser,
     Json(dto): Json<ServerCreateDto>
 ) -> Result<Response<ServerGetDto>, Response> {
-    if dto.name.trim().is_empty() {
-        return Err(Response::bad_form_field("name", "cannot be empty"));
-    }
+    let name = check_name(&dto.name, "name")?;
 
     let sid = Uuid::now_v7();
     let server_active = servers::ActiveModel {
         id: Set(sid),
-        name: Set(dto.name.trim().to_string()),
+        name: Set(name),
         owner_id: Set(auth.user.id),
         icon_key: Set(None),
         ..Default::default()
@@ -203,7 +214,7 @@ pub async fn create(
                 id: server_inserted.id,
                 name: server_inserted.name,
                 icon_key: server_inserted.icon_key,
-                created_at: server_inserted.created_at.to_string(),
+                created_at: server_inserted.created_at.into(),
                 roles: vec![everyone_role_inserted.into()],
                 channels: vec![
                     text_category_inserted.into(), 
@@ -227,15 +238,13 @@ pub async fn update(
 ) -> Result<Response<ServerUpdateDto>, Response> {
     let ctx = require_member(&state.db, id, auth.user.id).await?;
     require_server(&ctx, Perms::MANAGE_SERVER)?;
-    if dto.name.trim().is_empty() {
-        return Err(Response::bad_form_field("name", "cannot be empty"));
-    }
+    let name = check_name(&dto.name, "name")?;
     let server = servers::Entity::find_by_id(id)
         .one(&state.db)
         .await?
         .ok_or(Response::notfound())?;
     let mut server_active: servers::ActiveModel = server.into();
-    server_active.name = Set(dto.name.trim().to_string());
+    server_active.name = Set(name);
     let server_updated = server_active.update(&state.db).await?;
     state.gw_v1.dispatch_server(id, &event("SERVER_UPDATE", &ServerUpdateDto::from(server_updated.clone())));
     Ok(Response::ok(server_updated.into()))
@@ -289,9 +298,7 @@ pub async fn update_profile(
     Json(dto): Json<MemberUpdateDto>
 ) -> Result<Response<MemberGetDto>, Response> {
     require_member(&state.db, id, auth.user.id).await?;
-    if dto.nickname.trim().is_empty() {
-        return Err(Response::bad_form_field("nickname", "cannot be empty"));
-    }
+    let nickname = check_name(&dto.nickname, "nickname")?;
     let member = server_members::Entity::find()
         .filter(server_members::Column::UserId.eq(auth.user.id))
         .filter(server_members::Column::ServerId.eq(id))
@@ -300,7 +307,7 @@ pub async fn update_profile(
         .ok_or(Response::notfound())?;
 
     let mut member_active: server_members::ActiveModel = member.into();
-    member_active.nickname = Set(Some(dto.nickname.trim().to_string()));
+    member_active.nickname = Set(Some(nickname));
     let member_inserted = member_active.insert(&state.db).await?;
     let roles = member_roles::Entity::find()
         .filter(member_roles::Column::UserId.eq(auth.user.id))
