@@ -6,7 +6,7 @@ use axum::{
     routing::{get, post, delete as del, put},
 };
 use sea_orm::{ 
-    ActiveValue::Set, DbErr, LoaderTrait, ModelTrait, ColumnTrait, ActiveModelTrait, DatabaseConnection, TransactionTrait, EntityTrait, QueryTrait, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait,
+    ActiveValue::Set, DbErr, LoaderTrait, ModelTrait, ColumnTrait, ActiveModelTrait, DatabaseConnection, TransactionTrait, EntityTrait, QueryTrait, QueryFilter, QueryOrder, QuerySelect,
 };
 use sea_orm::sea_query::{Alias, Expr, OnConflict, ExprTrait, Func};
 use uuid::Uuid;
@@ -21,12 +21,11 @@ use super::dtos::{
     MessageGetDto,
     MessageCreateDto,
     MessageUpdateDto,
-    AttachmentGetDto,
 };
 use super::gateway::event;
 use crate::{
-    auth::AuthUser, controllers::v1::dtos::AnyPagination, entities::{attachments, channel_overwrites, channels, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, server_members}, state::AppState, utils::{
-        Response, access::{self, channel_access, require_member, require_server,}, perms::Perms}
+    auth::AuthUser, controllers::v1::dtos::AnyPagination, entities::{attachments, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, server_members}, state::AppState, utils::{
+        Response, access::{self, channel_access,}, perms::Perms}
 };
 
 const MAX_CONTENT_SIZE: usize = 7777;
