@@ -344,6 +344,20 @@ impl From<ConsolidatedMessageRow> for MessageGetDto {
     }
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct MessageCreateDto {
+    pub id: Uuid,
+    pub content: String,
+    pub reply_to_id: Option<Uuid>,
+    #[serde(default)]
+    pub attachment_ids: Vec<Uuid>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct MessageUpdateDto {
+    pub content: String,
+}
+
 // [ invites ] //////////////////////////////////////////////////////////////////////////////////////////
 
 

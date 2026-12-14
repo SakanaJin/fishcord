@@ -19,4 +19,5 @@ pub fn router() -> Router<AppState> {
         .nest("/auth", auth::router())
         .nest("/servers", servers::router())
         .nest("/channels", channels::router())
+        .nest("/channels", messages::router())
 }
