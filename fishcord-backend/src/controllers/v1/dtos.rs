@@ -387,6 +387,22 @@ impl From<roles::Model> for RoleGetDto {
     }
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct RoleCreateDto {
+    pub name: String,
+    pub color: Option<i32>,
+    pub permissions: Option<String>,
+    pub position: Option<i32>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct RoleUpdateDto {
+    pub name: Option<String>,
+    pub color: Option<i32>,
+    pub permissions: Option<String>,
+    pub position: Option<i32>,
+}
+
 // [ bots ] /////////////////////////////////////////////////////////////////////////////////////////////
 
 

@@ -100,7 +100,7 @@ pub async fn update(
     if let Some(position) = dto.position {
         channel_active.position = Set(position);
     }
-    let channel_inserted = channel_active.insert(&state.db).await?;
+    let channel_inserted = channel_active.update(&state.db).await?;
     state.gw_v1.dispatch_channel(&state.db, acc.server_id, id, &event("CHANNEL_UPDATE", &ChannelGetDto::from(channel_inserted.clone()))).await;
     Ok(Response::ok(channel_inserted.into()))
 }
