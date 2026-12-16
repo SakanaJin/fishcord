@@ -25,6 +25,11 @@ pub fn router() -> Router<AppState> {
         .route("/logout", post(logout))
 }
 
+pub fn valid_username(u: &str) -> bool {
+    let n = u.chars().count();
+    (2..=32).contains(&n) && u.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
 // POST /api/v1/auth/login
 pub async fn login(
     State(state): State<AppState>,
