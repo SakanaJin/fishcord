@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
 
-use crate::entities::{attachments, messages, channels, message_role_mentions, message_user_mentions, member_roles, message_reactions, read_states, roles, server_members, servers, users};
+use crate::entities::{attachments, channels, invites, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, roles, server_members, servers, users};
 
 // [ websocket ] ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -360,7 +360,45 @@ pub struct MessageUpdateDto {
 
 // [ invites ] //////////////////////////////////////////////////////////////////////////////////////////
 
+#[derive(Deserialize, Serialize)]
+pub struct InviteCreateDto {
+    pub max_uses: Option<i32>,
+    pub max_age_seconds: Option<i64>,
+}
 
+#[derive(Deserialize, Serialize)]
+pub struct InviteGetDto {
+    pub code: String,
+    pub server_id: Uuid,
+    pub inviter_id: Option<Uuid>,
+    pub max_uses: Option<i32>,
+    pub uses: i32,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl From<invites::Model> for InviteGetDto {
+    fn from(i: invites::Model) -> Self {
+        Self {
+            code: i.code,
+            server_id: i.server_id,
+            inviter_id: i.inviter_id,
+            max_uses: i.max_uses,
+            uses: i.uses,
+            expires_at: i.expires_at.map(Into::into),
+            created_at: i.created_at.into(),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct InvitePreviewDto {
+    pub code: String,
+    pub server_id: Uuid,
+    pub server_name: String,
+    pub icon_key: Option<String>,
+    pub member_count: i64,
+}
 
 // [ roles ] ////////////////////////////////////////////////////////////////////////////////////////////
 

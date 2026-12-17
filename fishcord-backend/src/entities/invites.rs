@@ -71,6 +71,7 @@ impl ActiveModelBehavior for ActiveModel {
         C: ConnectionTrait,
     {
         if insert {
+            self.uses = Set(0);
             self.created_at = Set(chrono::Utc::now().into());
         }
         Ok(self)

@@ -22,4 +22,5 @@ pub fn router() -> Router<AppState> {
         .nest("/channels", channels::router())
         .nest("/channels", messages::router())
         .nest("/bots", bots::router())
+        .nest("/", invites::router())
 }
