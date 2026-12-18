@@ -2,7 +2,7 @@ pub mod response;
 pub use response::Response;
 
 pub mod cron;
-pub use cron::{delete_expired_sessions, delete_orphan_attachments};
+pub use cron::{delete_expired_sessions, delete_orphan_attachments, delete_expired_invites, delete_expired_user_create_tokens, delete_old_attachments};
 
 pub mod kronii;
 

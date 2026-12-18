@@ -17,7 +17,7 @@ use migration::{Migrator, MigratorTrait};
 use tokio_cron_scheduler::{Job, JobScheduler};
 
 use crate::{
-    utils::{delete_expired_sessions, delete_orphan_attachments}   
+    utils::{delete_expired_sessions, delete_orphan_attachments, delete_expired_invites, delete_expired_user_create_tokens, delete_old_attachments}   
 };
 
 #[tokio::main]
@@ -32,6 +32,7 @@ async fn main() {
 
     Migrator::up(&db, None).await.expect("failed to run migrations");
 
+    // every hour on the hour
     let session_db = db.clone();
     let session_expire_job = Job::new_async("0 0 * * * *", move |_id, _lock| {
         let db = session_db.clone();
@@ -43,20 +44,60 @@ async fn main() {
     })
     .expect("failed to create session cleanup job");
 
+    // first of the month
     let orphan_db = db.clone();
-    let remove_orphans = Job::new_async("0 0 0 * * *", move |_id, _lock| {
+    let remove_orphans = Job::new_async("0 0 0 1 * *", move |_id, _lock| {
         let db = orphan_db.clone();
         Box::pin(async move {
             if let Err(e) =  delete_orphan_attachments(&db).await {
-                tracing::error!("failed to destroy all orphans")
+                tracing::error!("failed to destroy all orphans: {e:?}")
             }
         })
     })
     .expect("failed to create orphan killer 9000");
 
+    // every hour ten minutes into the hour xx:10
+    let invites_db = db.clone();
+    let invite_expire_job = Job::new_async("0 10 * * * *", move |_id, _lock| {
+        let db = invites_db.clone();
+        Box::pin(async move {
+            if let Err(e) = delete_expired_invites(&db).await {
+                tracing::error!("invite cleanup job failed: {e:?}")
+            }
+        })
+    })
+    .expect("faile to create invite cleanup job");
+
+    // every hour twenty minutes into the hour xx:20
+    let create_token_db = db.clone();
+    let create_token_expire_job = Job::new_async("0 20 * * * *", move |_id, _lock| {
+        let db = create_token_db.clone();
+        Box::pin(async move {
+            if let Err(e) = delete_expired_user_create_tokens(&db).await {
+                tracing::error!("create token cleanup job failed: {e:?}")
+            }
+        })
+    })
+    .expect("failed to create create token cleanup job");
+
+    // every month on the fifteenth 
+    let old_db = db.clone();
+    let old_attachment_cleanup_job = Job::new_async("0 0 0 15 * *", move |_id, _lock| {
+        let db = old_db.clone();
+        Box::pin(async move {
+            if let Err(e) = delete_old_attachments(&db).await {
+                tracing::error!("old attachment cleanup job failed: {e:?}")
+            }
+        })
+    })
+    .expect("failed to create old attachment cleanup job");
+
     let schedular = JobScheduler::new().await.expect("failed to init schedular");
     schedular.add(session_expire_job).await.expect("failed to add session cleanup job");
     schedular.add(remove_orphans).await.expect("failed to add orphan killer 9000");
+    schedular.add(invite_expire_job).await.expect("failed to add invite cleanup job");
+    schedular.add(create_token_expire_job).await.expect("failed to add create token cleanup job");
+    schedular.add(old_attachment_cleanup_job).await.expect("failed to add attachment cleanup job");
     schedular.start().await.expect("failed to start schedular");
     let _ = utils::kronii::sauce::start_time(); // DO NOT REMOVE
 
