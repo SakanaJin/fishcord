@@ -5,18 +5,19 @@ mod controllers;
 mod utils;
 
 use axum::{
-    http::{HeaderValue, Method},
+    http::{HeaderValue, Method, header::X_CONTENT_TYPE_OPTIONS},
     Router,
 };
 use sea_orm::{Database};
 use state::AppState;
 use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeader;
 use tower_http::cors::CorsLayer;
 use migration::{Migrator, MigratorTrait};
 use tokio_cron_scheduler::{Job, JobScheduler};
 
 use crate::{
-    utils::delete_expired_sessions,
+    utils::{delete_expired_sessions, delete_orphan_attachments}   
 };
 
 #[tokio::main]
@@ -31,9 +32,9 @@ async fn main() {
 
     Migrator::up(&db, None).await.expect("failed to run migrations");
 
-    let job_db = db.clone();
+    let session_db = db.clone();
     let session_expire_job = Job::new_async("0 0 * * * *", move |_id, _lock| {
-        let db = job_db.clone();
+        let db = session_db.clone();
         Box::pin(async move {
             if let Err(e) = delete_expired_sessions(&db).await {
                 tracing::error!("session cleanup job failed: {e:?}")
@@ -42,8 +43,20 @@ async fn main() {
     })
     .expect("failed to create session cleanup job");
 
+    let orphan_db = db.clone();
+    let remove_orphans = Job::new_async("0 0 0 * * *", move |_id, _lock| {
+        let db = orphan_db.clone();
+        Box::pin(async move {
+            if let Err(e) =  delete_orphan_attachments(&db).await {
+                tracing::error!("failed to destroy all orphans")
+            }
+        })
+    })
+    .expect("failed to create orphan killer 9000");
+
     let schedular = JobScheduler::new().await.expect("failed to init schedular");
     schedular.add(session_expire_job).await.expect("failed to add session cleanup job");
+    schedular.add(remove_orphans).await.expect("failed to add orphan killer 9000");
     schedular.start().await.expect("failed to start schedular");
 
     let state = AppState{db, gw_v1: controllers::v1::gateway::Gateway::default()};
@@ -64,7 +77,14 @@ async fn main() {
 
     let app = Router::new()
         .nest("/api/v1", controllers::v1::router())
-        .nest_service("/media", ServeDir::new(concat!(env!("CARGO_MANIFEST_DIR"), "/media")))
+        .nest_service(
+            "/media",
+            SetResponseHeader::overriding(
+                ServeDir::new(utils::media::media_dir()),
+                X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+        )
         .layer(cors)
         .with_state(state);
 

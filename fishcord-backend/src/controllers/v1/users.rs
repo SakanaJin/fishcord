@@ -1,8 +1,8 @@
 use axum::{
     Router, 
     Json,
-    extract::{State, Path, Query, Multipart},
-    routing::{get, post, delete, put},
+    extract::{State, Path},
+    routing::{get, put},
 };
 use sea_orm::{ 
     EntityTrait, 

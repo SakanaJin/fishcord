@@ -111,7 +111,7 @@ pub async fn list(
         messages.load_many(message_user_mentions::Entity, &state.db),
     )?;
     let items: Vec<MessageGetDto> = izip!(messages, attachments, reactions, role_mentions, user_mentions)
-        .map(|r| r.into())
+        .map(|r| MessageGetDto::build(r, Some(auth.user.id)))
         .collect();
     Ok(
         Response::ok(

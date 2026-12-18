@@ -18,6 +18,8 @@ bitflags! {
         const BAN_MEMBERS          = 1 << 10;
         const READ_MESSAGE_HISTORY = 1 << 11;
         const ATTACH_FILES         = 1 << 12;
+        const ADD_REACTIONS        = 1 << 13;
+        const MANAGE_EMOJIS        = 1 << 14;
         const ADMINISTRATOR        = 1 << 62;
     }
 }

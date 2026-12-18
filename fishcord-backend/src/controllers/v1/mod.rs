@@ -12,6 +12,10 @@ pub mod roles;
 pub mod messages;
 pub mod invites;
 pub mod bots;
+pub mod attachments;
+pub mod reactions;
+pub mod emojis;
+pub mod profile_images;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -23,4 +27,8 @@ pub fn router() -> Router<AppState> {
         .nest("/channels", messages::router())
         .nest("/bots", bots::router())
         .nest("/", invites::router())
+        .nest("/channels", attachments::router())
+        .nest("/channels", reactions::router())
+        .nest("/servers", profile_images::server_router())
+        .nest("/users", profile_images::user_router())
 }

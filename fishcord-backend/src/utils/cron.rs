@@ -2,7 +2,7 @@ use sea_orm::{DatabaseConnection, DbErr, ColumnTrait, EntityTrait, QueryFilter};
 use chrono::Utc;
 
 use crate::{
-    entities::sessions,
+    entities::{sessions, attachments},
 };
 
 // later add checking if user is currently active / app is open
@@ -15,5 +15,18 @@ pub async fn delete_expired_sessions(db: &DatabaseConnection) -> Result<(), DbEr
         .exec(db)
         .await?;
 
+    Ok(())
+}
+
+pub async fn delete_orphan_attachments(db: &DatabaseConnection) -> Result<(), DbErr> {
+    let cutoff = Utc::now() - chrono::Duration::hours(1);
+    let orphans = attachments::Entity::find()
+        .filter(attachments::Column::MessageId.is_null())
+        .filter(attachments::Column::CreatedAt.lt(cutoff))
+        .all(db).await?;
+    for a in orphans {
+        attachments::Entity::delete_by_id(a.id).exec(db).await?;
+        crate::utils::media::delete(&a.storage_key).await;
+    }
     Ok(())
 }

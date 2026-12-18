@@ -1,13 +1,12 @@
 use axum::{
     Json,
     Router, 
-    extract::{State, Path, Query, Multipart},
-    routing::{get, post, delete, put},
-    http::{header::USER_AGENT, HeaderMap, StatusCode},
+    extract::{State},
+    routing::{get, post},
+    http::{header::USER_AGENT, HeaderMap},
 };
-use argon2::password_hash::rand_core::{OsRng, RngCore};
 use sea_orm::{ 
-    Set, ColumnTrait, EntityTrait, QueryFilter, ActiveModelTrait, TransactionTrait,
+    Set, ColumnTrait, EntityTrait, QueryFilter, ActiveModelTrait, TransactionTrait, ModelTrait,
 };
 use uuid::Uuid;
 use sha2::{Digest, Sha256};
@@ -23,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/login", post(login))
         .route("/me", get(me))
         .route("/logout", post(logout))
+        .route("/", post(register))
 }
 
 pub fn valid_username(u: &str) -> bool {
@@ -155,6 +155,7 @@ pub async fn register(
     .insert(&txn)
     .await
     .map_err(|_| Response::internalerr())?;
+    row.delete(&txn).await?;
     txn.commit().await?;
     Ok(
         Response::ok(

@@ -7,7 +7,7 @@ edition = "2024"
 axum = { version = "0.7", features = ["macros", "ws", "multipart"] }
 tokio = { version = "1", features = ["full"] }
 tokio-cron-scheduler = "0.15"
-tower-http = { version = "0.5", features = ["trace", "cors", "fs"] }
+tower-http = { version = "0.5", features = ["trace", "cors", "fs", "set-header"] }
 sea-orm = { version = "2.0.0", features = ["sqlx-postgres", "runtime-tokio-rustls", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -27,3 +27,5 @@ bitflags = "2.13.2"
 regex = "1.13.2"
 itertools = "0.16.0"
 rand = "0.10.5"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+infer = "0.16"

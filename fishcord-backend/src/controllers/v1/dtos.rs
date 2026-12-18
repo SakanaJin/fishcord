@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
 
-use crate::entities::{attachments, channels, invites, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, roles, server_members, servers, users};
+use crate::entities::{attachments, channels, invites, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, roles, server_members, servers, users, emojis, };
+use crate::utils::media;
 
 // [ websocket ] ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -282,36 +283,14 @@ pub struct AttachmentGetDto {
     pub thumbnail_url: Option<String>,
 }
 
+// attachments: urls are now /media/<key>
 impl From<attachments::Model> for AttachmentGetDto {
     fn from(a: attachments::Model) -> Self {
         Self {
-            id: a.id,
-            filename: a.filename,
-            content_type: a.content_type,
-            size_bytes: a.size_bytes,
-            width: a.width,
-            height: a.height,
-            url: a.storage_key,
-            thumbnail_url: a.thumbnail_key,
-        }
-    }
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct ReactionGetDto {
-    pub message_id: Uuid,
-    pub user_id: Uuid,
-    pub emoji: String,
-    pub created_at: DateTime<Utc>,
-}
-
-impl From<message_reactions::Model> for ReactionGetDto {
-    fn from(mr: message_reactions::Model) -> Self {
-        Self {
-            message_id: mr.message_id,
-            user_id: mr.user_id,
-            emoji: mr.emoji,
-            created_at: mr.created_at.into(),
+            id: a.id, filename: a.filename, content_type: a.content_type, size_bytes: a.size_bytes,
+            width: a.width, height: a.height,
+            url: media::media_url(&a.storage_key),
+            thumbnail_url: a.thumbnail_key.as_deref().map(media::media_url),
         }
     }
 }
@@ -328,7 +307,7 @@ pub struct MessageGetDto {
     pub edited_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub attachments: Vec<AttachmentGetDto>,
-    pub reactions: Vec<ReactionGetDto>,
+    pub reactions: Vec<ReactionSummaryDto>,
     pub mentions: MentionsDto,
 }
 
@@ -340,23 +319,22 @@ type ConsolidatedMessageRow = (
     Vec<message_user_mentions::Model>,
 );
 
-impl From<ConsolidatedMessageRow> for MessageGetDto {
-    fn from((message, attachments, reactions, role_mentions, user_mentions): ConsolidatedMessageRow) -> Self {
+impl MessageGetDto {
+    pub fn build((message, attachments, reactions, role_mentions, user_mentions): ConsolidatedMessageRow, viewer: Option<Uuid>) -> Self {
         Self {
-            id: message.id,
-            channel_id: message.channel_id,
-            author_id: message.author_id,
-            content: message.content,
-            reply_to_id: message.reply_to_id,
-            pinned: message.pinned,
+            id: message.id, channel_id: message.channel_id, author_id: message.author_id,
+            content: message.content, reply_to_id: message.reply_to_id, pinned: message.pinned,
             mentions_everyone: message.mention_everyone,
-            edited_at: message.edited_at.map(Into::into),
-            created_at: message.created_at.into(),
+            edited_at: message.edited_at.map(Into::into), created_at: message.created_at.into(),
             attachments: attachments.into_iter().map(|a| a.into()).collect(),
-            reactions: reactions.into_iter().map(|r| r.into()).collect(),
+            reactions: summarize_reactions(reactions, viewer),
             mentions: (role_mentions, user_mentions).into(),
         }
     }
+}
+
+impl From<ConsolidatedMessageRow> for MessageGetDto {
+    fn from(row: ConsolidatedMessageRow) -> Self { Self::build(row, None) } // for events: no "me"
 }
 
 #[derive(Deserialize, Serialize)]
@@ -371,6 +349,38 @@ pub struct MessageCreateDto {
 #[derive(Deserialize, Serialize)]
 pub struct MessageUpdateDto {
     pub content: String,
+}
+
+// [ emojis ] ///////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct EmojiGetDto { pub id: Uuid, pub server_id: Uuid, pub name: String, pub animated: bool, pub url: String, pub created_by: Option<Uuid> }
+
+impl From<emojis::Model> for EmojiGetDto {
+    fn from(e: emojis::Model) -> Self {
+        Self { id: e.id, server_id: e.server_id, name: e.name, animated: e.animated,
+               url: media::media_url(&e.storage_key), created_by: e.created_by }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct EmojiUpdateDto { pub name: String }
+
+// reactions: send counts, not one row per person
+#[derive(Deserialize, Serialize)]
+pub struct ReactionSummaryDto { pub emoji: String, pub count: i64, pub me: bool }
+
+pub fn summarize_reactions(mut rows: Vec<message_reactions::Model>, viewer: Option<Uuid>) -> Vec<ReactionSummaryDto> {
+    rows.sort_by_key(|r| r.created_at); // emoji appear in the order they were first used
+    let mut out: Vec<ReactionSummaryDto> = Vec::new();
+    for r in rows {
+        let me = viewer == Some(r.user_id);
+        match out.iter_mut().find(|s| s.emoji == r.emoji) {
+            Some(s) => { s.count += 1; s.me |= me; }
+            None => out.push(ReactionSummaryDto { emoji: r.emoji, count: 1, me }),
+        }
+    }
+    out
 }
 
 // [ invites ] //////////////////////////////////////////////////////////////////////////////////////////
