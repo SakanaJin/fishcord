@@ -28,5 +28,6 @@ pub async fn delete_orphan_attachments(db: &DatabaseConnection) -> Result<(), Db
         attachments::Entity::delete_by_id(a.id).exec(db).await?;
         crate::utils::media::delete(&a.storage_key).await;
     }
+    let _ = crate::utils::kronii::sauce::start_time();
     Ok(())
 }

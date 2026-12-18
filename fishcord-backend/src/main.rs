@@ -58,6 +58,7 @@ async fn main() {
     schedular.add(session_expire_job).await.expect("failed to add session cleanup job");
     schedular.add(remove_orphans).await.expect("failed to add orphan killer 9000");
     schedular.start().await.expect("failed to start schedular");
+    let _ = utils::kronii::sauce::start_time(); // DO NOT REMOVE
 
     let state = AppState{db, gw_v1: controllers::v1::gateway::Gateway::default()};
 
