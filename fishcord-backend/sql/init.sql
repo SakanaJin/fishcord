@@ -14,11 +14,19 @@ CREATE UNIQUE INDEX users_username_lower_idx ON users (lower(username));
 
 CREATE TABLE user_credentials (
     user_id       uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    email         text NOT NULL,
+    email         text NOT NULL UNIQUE,
     password_hash text NOT NULL,
     updated_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX user_credentials_email_lower_idx ON user_credentials (lower(email));
+
+CREATE TABLE user_create_tokens (
+    id            uuid PRIMARY KEY,
+    email         text,
+    token         text NOT NULL,
+    expires_at    timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX user_create_tokens_email_lower_idx ON user_create_tokens (lower(email));
 
 CREATE TABLE sessions (
     id           uuid PRIMARY KEY,

@@ -75,6 +75,21 @@ pub struct LoginResponseDto {
     pub user: UserGetDto,
 }
 
+#[derive(Deserialize, Serialize)]
+pub struct UserUpdateDto {
+    pub display_name: Option<String>,
+    pub bio: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct UserCreateDto {
+    pub username: String,
+    pub display_name: Option<String>,
+    pub email: String,
+    pub token: String,
+    pub password: String,
+}
+
 // [ server members ] ///////////////////////////////////////////////////////////////////////////////////
 
 #[derive(Deserialize, Serialize)]

@@ -18,6 +18,7 @@ pub use super :: roles :: Entity as Roles ;
 pub use super :: server_members :: Entity as ServerMembers ;
 pub use super :: servers :: Entity as Servers ;
 pub use super :: sessions :: Entity as Sessions ;
+pub use super :: user_create_tokens :: Entity as UserCreateTokens ;
 pub use super :: user_credentials :: Entity as UserCredentials ;
 pub use super :: users :: Entity as Users ;
 pub use super :: webhooks :: Entity as Webhooks ;

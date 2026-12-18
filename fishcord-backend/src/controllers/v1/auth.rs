@@ -7,14 +7,14 @@ use axum::{
 };
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use sea_orm::{ 
-    Set, ColumnTrait, EntityTrait, QueryFilter, ActiveModelTrait,
+    Set, ColumnTrait, EntityTrait, QueryFilter, ActiveModelTrait, TransactionTrait,
 };
 use uuid::Uuid;
 use sha2::{Digest, Sha256};
 
-use super::dtos::{LoginDto, LoginResponseDto, UserGetDto};
+use super::dtos::{LoginDto, LoginResponseDto, UserGetDto, UserCreateDto,};
 use crate::{
-    auth::{AuthUser, verify_password, new_token}, entities::{ sessions, user_credentials, users,
+    auth::{AuthUser, new_token, verify_password, hash_password}, entities::{ sessions, user_create_tokens, user_credentials, users,
     }, state::AppState, utils::Response,
 };
 
@@ -100,4 +100,68 @@ pub async fn logout(
         .await?;
     state.gw_v1.disconnect_session(session_id);
     Ok(Response::ok(()))
+}
+
+// user_create_tokens created via cli
+// POST /api/v1/auth
+pub async fn register(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(dto): Json<UserCreateDto>
+) -> Result<Response<LoginResponseDto>, Response> {
+    let username = dto.username.trim().to_string();
+    let email = dto.email.trim().to_string();
+    let row = user_create_tokens::Entity::find()
+        .filter(user_create_tokens::Column::Email.eq(email.clone()))
+        .one(&state.db)
+        .await?
+        .ok_or(Response::forbidden())?;
+    if row.token != dto.token {
+        return Err(Response::forbidden());
+    }
+    if !valid_username(&dto.username) {
+        return Err(Response::bad_form_field("username", "your username sucks try again"));
+    }
+    if !(8..=128).contains(&dto.password.chars().count()) {
+        return Err(Response::bad_form_field("password", "password must be 8-128 characters"));
+    }
+
+    let txn = state.db.begin().await?;
+    let id = Uuid::now_v7();
+    let user = users::ActiveModel {
+        id: Set(id),
+        username: Set(username),
+        display_name: Set(dto.display_name),
+        is_bot: Set(false),
+        ..Default::default()
+    }.insert(&txn).await?;
+    user_credentials::ActiveModel {
+        email: Set(email),
+        user_id: Set(id),
+        password_hash: Set(hash_password(&dto.password).map_err(|_| Response::internalerr())?),
+        ..Default::default()
+    }.insert(&txn).await?;
+    let token = new_token();
+    let user_agent = headers
+        .get(USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
+    sessions::ActiveModel {
+        user_id: Set(id),
+        token_hash: Set(Sha256::digest(token.as_bytes()).to_vec()),
+        user_agent: Set(user_agent),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .map_err(|_| Response::internalerr())?;
+    txn.commit().await?;
+    Ok(
+        Response::ok(
+            LoginResponseDto {
+                token: token,
+                user: user.into(),
+            }
+        )
+    )
 }
