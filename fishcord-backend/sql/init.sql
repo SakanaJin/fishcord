@@ -28,6 +28,16 @@ CREATE TABLE user_create_tokens (
 );
 CREATE UNIQUE INDEX user_create_tokens_email_lower_idx ON user_create_tokens (lower(email));
 
+CREATE TABLE relationships (
+    user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    other_id   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind       text NOT NULL CHECK (kind IN ('friend', 'pending_out', 'pending_in', 'blocked')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, other_id),
+    CHECK (user_id <> other_id)
+);
+CREATE INDEX relationships_other_idx ON relationships (other_id);
+
 CREATE TABLE sessions (
     id           uuid PRIMARY KEY,
     user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

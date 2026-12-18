@@ -16,6 +16,9 @@ pub mod attachments;
 pub mod reactions;
 pub mod emojis;
 pub mod profile_images;
+pub mod relationships;
+pub mod pins;
+pub mod notification_settings;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -31,4 +34,7 @@ pub fn router() -> Router<AppState> {
         .nest("/channels", reactions::router())
         .nest("/servers", profile_images::server_router())
         .nest("/users", profile_images::user_router())
+        .nest("/relationships", relationships::router())
+        .nest("/channels", pins::router())
+        .nest("/servers", notification_settings::router())
 }

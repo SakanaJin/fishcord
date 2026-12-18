@@ -16,6 +16,7 @@ pub mod message_user_mentions ;
 pub mod messages ;
 pub mod notification_settings ;
 pub mod read_states ;
+pub mod relationships ;
 pub mod roles ;
 pub mod server_members ;
 pub mod servers ;

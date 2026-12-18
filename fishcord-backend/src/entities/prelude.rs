@@ -14,6 +14,7 @@ pub use super :: message_user_mentions :: Entity as MessageUserMentions ;
 pub use super :: messages :: Entity as Messages ;
 pub use super :: notification_settings :: Entity as NotificationSettings ;
 pub use super :: read_states :: Entity as ReadStates ;
+pub use super :: relationships :: Entity as Relationships ;
 pub use super :: roles :: Entity as Roles ;
 pub use super :: server_members :: Entity as ServerMembers ;
 pub use super :: servers :: Entity as Servers ;

@@ -78,7 +78,9 @@ impl ActiveModelBehavior for ActiveModel {
         C: ConnectionTrait,
     {
         crate::utils::media::delete(self.storage_key.as_ref()).await;
-        if let ActiveValue::Unchanged(Some(t)) | ActiveValue::Set(Some(t)) = &self.thumbnail_key {
+        if let ActiveValue::Unchanged(Some(t)) | ActiveValue::Set(Some(t)) = &self
+            .thumbnail_key
+        {
             crate::utils::media::delete(t).await;
         }
         Ok(self)
