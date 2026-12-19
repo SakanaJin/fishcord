@@ -116,7 +116,7 @@ pub async fn register(
         .one(&state.db)
         .await?
         .ok_or(Response::forbidden())?;
-    if row.token != dto.token {
+    if row.token_hash != Sha256::digest(dto.token.as_bytes()).to_vec() {
         return Err(Response::forbidden());
     }
     if !valid_username(&dto.username) {

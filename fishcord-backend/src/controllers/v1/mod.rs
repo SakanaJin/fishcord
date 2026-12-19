@@ -1,6 +1,6 @@
 use axum::Router;
 
-use crate::AppState;
+use crate::state::AppState;
 
 pub mod dtos;
 pub mod users;

@@ -22,8 +22,8 @@ CREATE UNIQUE INDEX user_credentials_email_lower_idx ON user_credentials (lower(
 
 CREATE TABLE user_create_tokens (
     id            uuid PRIMARY KEY,
-    email         text,
-    token         text NOT NULL,
+    email         text NOT NULL,
+    token_hash    bytea NOT NULL UNIQUE,
     expires_at    timestamptz NOT NULL
 );
 CREATE UNIQUE INDEX user_create_tokens_email_lower_idx ON user_create_tokens (lower(email));

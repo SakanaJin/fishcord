@@ -1062,6 +1062,7 @@ dependencies = [
  "axum",
  "bitflags",
  "chrono",
+ "clap",
  "dashmap",
  "dotenvy",
  "futures-util",
