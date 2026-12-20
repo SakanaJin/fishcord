@@ -40,3 +40,9 @@ migrate-up:
 ## Regenerate SeaORM entities
 entity-gen:
 	sea-orm-cli generate entity -o src/entities --experimental-preserve-user-modifications
+
+runb:
+	cargo run --bin fishcord-backend
+
+gen:
+	@echo cargo run --bin fishy -- gen -e example@example.com

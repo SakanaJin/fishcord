@@ -308,7 +308,7 @@ pub async fn update_profile(
 
     let mut member_active: server_members::ActiveModel = member.into();
     member_active.nickname = Set(Some(nickname));
-    let member_inserted = member_active.insert(&state.db).await?;
+    let member_inserted = member_active.update(&state.db).await?;
     let roles = member_roles::Entity::find()
         .filter(member_roles::Column::UserId.eq(auth.user.id))
         .filter(member_roles::Column::ServerId.eq(id))
