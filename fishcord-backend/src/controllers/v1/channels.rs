@@ -66,7 +66,7 @@ pub async fn create(
             .ok_or(Response::notfound())?;
     }
     let channel_active = channels::ActiveModel {
-        server_id: Set(id),
+        server_id: Set(Some(id)),
         parent_id: Set(dto.parent_id),
         kind: Set(dto.kind),
         name: Set(name),
@@ -87,6 +87,7 @@ pub async fn update(
 ) -> Result<Response<ChannelGetDto>, Response> {
     let acc = channel_access(&state.db, id, auth.user.id).await?;
     acc.require(Perms::MANAGE_CHANNELS)?;
+    let server_id = acc.require_server_channel()?;
     let channel = channels::Entity::find_by_id(id)
         .one(&state.db)
         .await?
@@ -101,7 +102,7 @@ pub async fn update(
         channel_active.position = Set(position);
     }
     let channel_inserted = channel_active.update(&state.db).await?;
-    state.gw_v1.dispatch_channel(&state.db, acc.server_id, id, &event("CHANNEL_UPDATE", &ChannelGetDto::from(channel_inserted.clone()))).await;
+    state.gw_v1.dispatch_channel(&state.db, server_id, id, &event("CHANNEL_UPDATE", &ChannelGetDto::from(channel_inserted.clone()))).await;
     Ok(Response::ok(channel_inserted.into()))
 }
 
@@ -113,9 +114,10 @@ pub async fn delete(
 ) -> Result<Response, Response> {
     let acc = channel_access(&state.db, id, auth.user.id).await?;
     acc.require(Perms::MANAGE_CHANNELS)?;
+    let server_id = acc.require_server_channel()?;
     channels::Entity::delete_by_id(id).exec(&state.db).await?;
     let payload = event("CHANNEL_DELETE", &serde_json::json!({"id": id, "server_id": acc.server_id}));
-    state.gw_v1.dispatch_channel(&state.db, acc.server_id, id, &payload).await;
+    state.gw_v1.dispatch_channel(&state.db, server_id, id, &payload).await;
     Ok(Response::ok(()))
 }
 
@@ -134,6 +136,7 @@ pub async fn put_overwrite(
 ) -> Result<Response, Response> {
     let acc = channel_access(&state.db, id, auth.user.id).await?;
     acc.require(Perms::MANAGE_ROLES)?;
+    let server_id = acc.require_server_channel()?;
     let (allow, deny) = (parse_bits(&dto.allow)?, parse_bits(&dto.deny)?);
     if allow.intersects(deny) {
         return Err(Response::bad_request("a permission can't be allowed and denied"));
@@ -161,7 +164,7 @@ pub async fn put_overwrite(
                 .await?;
         }
         (None, Some(target_id)) => {
-            require_member(&state.db, acc.server_id, target_id).await.map_err(|_| Response::bad_request("not a member"))?;
+            require_member(&state.db, server_id, target_id).await.map_err(|_| Response::bad_request("not a member"))?;
             let overwrite_active = channel_overwrites::ActiveModel {
                 channel_id: Set(id),
                 user_id: Set(Some(target_id)),
@@ -183,7 +186,7 @@ pub async fn put_overwrite(
     }
 
     // visibility may have changed for many people: tell clients to refetch the server
-    state.gw_v1.dispatch_server(acc.server_id, &event("CHANNEL_PERMISSIONS_UPDATE", &serde_json::json!({"server_id": acc.server_id, "channel_id": id})));
+    state.gw_v1.dispatch_server(server_id, &event("CHANNEL_PERMISSIONS_UPDATE", &serde_json::json!({"server_id": acc.server_id, "channel_id": id})));
     Ok(Response::ok(()))
 }
 
@@ -195,6 +198,7 @@ pub async fn delete_overwrite(
 ) -> Result<Response, Response> {
     let acc = channel_access(&state.db, channel_id, auth.user.id).await?;
     acc.require(Perms::MANAGE_ROLES)?;
+    let server_id = acc.require_server_channel()?;
     channel_overwrites::Entity::delete_many()
         .filter(channel_overwrites::Column::ChannelId.eq(channel_id))
         .filter(
@@ -205,6 +209,6 @@ pub async fn delete_overwrite(
         .exec(&state.db)
         .await?;
     // visibility may have changed for many people: tell clients to refetch the server
-    state.gw_v1.dispatch_server(acc.server_id, &event("CHANNEL_PERMISSIONS_UPDATE", &serde_json::json!({"server_id": acc.server_id, "channel_id": channel_id})));
+    state.gw_v1.dispatch_server(server_id, &event("CHANNEL_PERMISSIONS_UPDATE", &serde_json::json!({"server_id": acc.server_id, "channel_id": channel_id})));
     Ok(Response::ok(()))
 }

@@ -7,6 +7,7 @@ pub mod bans ;
 pub mod bots ;
 pub mod channel_overwrites ;
 pub mod channels ;
+pub mod dm_channels ;
 pub mod emojis ;
 pub mod invites ;
 pub mod member_roles ;

@@ -8,6 +8,8 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
+use crate::{controllers::v1::relationships::is_blocked_between, entities::dm_channels, state::AppState};
+
 use crate::{entities::{channel_overwrites, channels, member_roles, roles, server_members, servers}, utils::{Response, perms::{Overwrite, Perms, apply_overwrites, default_everyone}}};
 
 // A member's server-level standing.
@@ -208,60 +210,81 @@ pub fn effective<'a>(ctx: &Ctx, user_id: Uuid, ows: impl IntoIterator<Item = &'a
     }
     p
 }
+
+/// Who hears about events in a channel. Cheap to clone, so background tasks can hold one.
+#[derive(Clone)]
+pub struct Audience {
+    pub channel_id: Uuid,
+    pub server_id: Option<Uuid>,   // None = DM
+    pub participants: Vec<Uuid>,   // only filled for DMs
+}
+
+impl Audience {
+    pub async fn dispatch(&self, state: &AppState, payload: &str) {
+        match self.server_id {
+            Some(sid) => state.gw_v1.dispatch_channel(&state.db, sid, self.channel_id, payload).await,
+            None => state.gw_v1.send_to_users(&self.participants, payload),
+        }
+    }
+}
+
 pub struct ChannelAccess {
     pub channel_id: Uuid,
-    pub server_id: Uuid,
+    pub server_id: Option<Uuid>,   // None for DMs
     pub kind: String,
     pub perms: Perms,
-    pub ctx: Ctx,
+    pub ctx: Option<Ctx>,          // None for DMs (there is no server membership)
+    pub participants: Vec<Uuid>,   // the two people, for DMs
 }
 
 impl ChannelAccess {
     pub fn require(&self, p: Perms) -> Result<(), Response> {
-        if self.perms.contains(p) {
-            Ok(())
-        } else {
-            Err(Response::forbidden())
-        }
+        if self.perms.contains(p) { Ok(()) } else { Err(Response::forbidden()) }
     }
-
     pub fn require_text(&self) -> Result<(), Response> {
-        if self.kind == "text" {
-            Ok(())
-        } else {
-            Err(Response::bad_request("Not a text channel"))
-        }
+        if matches!(self.kind.as_str(), "text" | "dm") { Ok(()) } else { Err(Response::bad_request("Not a text channel")) }
+    }
+    /// For handlers that only make sense inside a server (channel settings, roles...).
+    pub fn require_server_channel(&self) -> Result<Uuid, Response> {
+        self.server_id.ok_or(Response::bad_request("not a server channel"))
+    }
+    pub fn audience(&self) -> Audience {
+        Audience { channel_id: self.channel_id, server_id: self.server_id, participants: self.participants.clone() }
+    }
+    pub async fn dispatch(&self, state: &AppState, payload: &str) {
+        self.audience().dispatch(state, payload).await
     }
 }
 
-// Resolve a channel for a user. Returns NotFound if the channel doesn't exist or the
-// user can't see it (so existence isn't leaked).
 pub async fn channel_access(db: &DatabaseConnection, channel_id: Uuid, user_id: Uuid) -> Result<ChannelAccess, Response> {
-    let channel = channels::Entity::find_by_id(channel_id)
-        .one(db)
-        .await?
-        .ok_or(Response::notfound())?;
+    let channel = channels::Entity::find_by_id(channel_id).one(db).await?.ok_or(Response::notfound())?;
 
-    let ctx = load_ctxs(db, channel.server_id, &[user_id])
-        .await?
-        .remove(&user_id)
-        .ok_or(Response::notfound())?;
-    
+    let Some(server_id) = channel.server_id else {
+        // a DM: only its two people can see it
+        let dm = dm_channels::Entity::find_by_id(channel_id).one(db).await?.ok_or(Response::notfound())?;
+        if user_id != dm.user_a && user_id != dm.user_b {
+            return Err(Response::notfound());
+        }
+        let peer = if user_id == dm.user_a { dm.user_b } else { dm.user_a };
+        // blocked either way: the history stays readable, but nobody can send
+        let perms = if is_blocked_between(db, user_id, peer).await? {
+            Perms::VIEW_CHANNEL | Perms::READ_MESSAGE_HISTORY
+        } else {
+            crate::utils::perms::dm_perms()
+        };
+        return Ok(ChannelAccess { channel_id, server_id: None, kind: channel.kind, perms, ctx: None, participants: vec![dm.user_a, dm.user_b] });
+    };
+
+    // a server channel: exactly what you had before
+    let ctx = load_ctxs(db, server_id, &[user_id]).await?.remove(&user_id).ok_or(Response::notfound())?;
     let ows = load_channel_overwrites(db, channel_id).await?;
     let perms = effective(&ctx, user_id, ows.iter());
     if !perms.contains(Perms::VIEW_CHANNEL) {
         return Err(Response::notfound());
     }
-    Ok(
-        ChannelAccess {
-            channel_id, 
-            server_id: channel.server_id, 
-            kind: channel.kind, 
-            perms, 
-            ctx
-        }
-    )
+    Ok(ChannelAccess { channel_id, server_id: Some(server_id), kind: channel.kind, perms, ctx: Some(ctx), participants: vec![] })
 }
+
 
 // Which of `users` can see `channel_id`? Four queries total regardless of list size.
 pub async fn users_who_can_view(

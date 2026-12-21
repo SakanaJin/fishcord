@@ -19,6 +19,9 @@ pub mod profile_images;
 pub mod relationships;
 pub mod pins;
 pub mod notification_settings;
+pub mod dms;
+pub mod voice;
+pub mod link_embeds;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -37,4 +40,8 @@ pub fn router() -> Router<AppState> {
         .nest("/relationships", relationships::router())
         .nest("/channels", pins::router())
         .nest("/servers", notification_settings::router())
+        .nest("/dms", dms::router())
+        .nest("/channels", voice::channel_router())
+        .nest("/servers", voice::server_router())
+        .nest("/voice", voice::webhook_router())
 }

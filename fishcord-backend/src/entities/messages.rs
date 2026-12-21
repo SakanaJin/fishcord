@@ -19,6 +19,8 @@ pub struct Model {
     pub pinned: bool,
     pub edited_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
+    #[sea_orm(column_type = "JsonBinary")]
+    pub embeds: Json,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

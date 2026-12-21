@@ -9,7 +9,7 @@ pub struct Model {
     pub user_id: Uuid,
     #[sea_orm(primary_key, auto_increment = false)]
     pub channel_id: Uuid,
-    pub server_id: Uuid,
+    pub server_id: Option<Uuid>,
     pub last_read_message_id: Option<Uuid>,
     pub mention_count: i32,
 }

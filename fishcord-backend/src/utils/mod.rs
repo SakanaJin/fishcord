@@ -13,3 +13,6 @@ pub mod access;
 pub mod media;
 pub mod emoji;
 pub mod upload;
+
+pub mod voice;
+pub mod link_preview;

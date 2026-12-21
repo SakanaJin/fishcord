@@ -94,10 +94,8 @@ async fn set_pinned(
         updated.find_related(message_user_mentions::Entity).all(&state.db),
     )?;
     let dto = MessageGetDto::from((updated, atts, reactions, role_mentions, user_mentions));
-    state
-        .gw_v1
-        .dispatch_channel(&state.db, acc.server_id, channel_id, &event("MESSAGE_UPDATE", &dto))
-        .await;
+    let payload = &event("MESSAGE_UPDATE", &dto);
+    acc.dispatch(state, &payload).await;
     Ok(())
 }
 

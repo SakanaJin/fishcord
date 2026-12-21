@@ -140,3 +140,9 @@ mod tests {
         assert_eq!(p, Perms::empty());
     }
 }
+
+/// What two people in a DM can do. No MANAGE_* bits: you can only delete your own messages.
+pub fn dm_perms() -> Perms {
+    Perms::VIEW_CHANNEL | Perms::SEND_MESSAGES | Perms::READ_MESSAGE_HISTORY
+        | Perms::ATTACH_FILES | Perms::ADD_REACTIONS
+}

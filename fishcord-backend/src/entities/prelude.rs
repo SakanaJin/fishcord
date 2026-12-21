@@ -5,6 +5,7 @@ pub use super :: bans :: Entity as Bans ;
 pub use super :: bots :: Entity as Bots ;
 pub use super :: channel_overwrites :: Entity as ChannelOverwrites ;
 pub use super :: channels :: Entity as Channels ;
+pub use super :: dm_channels :: Entity as DmChannels ;
 pub use super :: emojis :: Entity as Emojis ;
 pub use super :: invites :: Entity as Invites ;
 pub use super :: member_roles :: Entity as MemberRoles ;

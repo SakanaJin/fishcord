@@ -7,12 +7,17 @@
 //! Frames (JSON text):
 //!   server -> {"op":"hello","d":{"heartbeat_interval_ms":30000}}
 //!   client -> {"op":"identify","token":"<session token>"}        (must be first, within 10s)
-//!   server -> {"op":"ready","d":{"user":..,"servers":[..],"read_states":[..]}}
+//!   server -> {"op":"ready","d":{"user","servers","dm_channels","read_states","presences"}}
 //!   client -> {"op":"heartbeat"}      server -> {"op":"heartbeat_ack"}
 //!   client -> {"op":"typing","channel_id":".."}
+//!   client -> {"op":"set_status","status":"online|idle|dnd|invisible"}
 //!   server -> {"op":"dispatch","t":"MESSAGE_CREATE","d":{..}}     (all pushed events look like this)
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     extract::{
@@ -25,14 +30,14 @@ use dashmap::DashMap;
 use futures_util::{stream::SplitStream, SinkExt, StreamExt};
 use sea_orm::{ColumnTrait, DatabaseConnection, DbErr, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
 use uuid::Uuid;
 
-use super::dtos::UserGetDto;
+use super::{dms, dtos::UserGetDto};
 use crate::{
     auth::{authenticate, AuthUser},
-    entities::{read_states, server_members, servers, users},
+    entities::{read_states, relationships, server_members, servers, users},
     state::AppState,
     utils::{
         access::{channel_access, users_who_can_view},
@@ -66,6 +71,16 @@ struct Inner {
     conns: DashMap<Uuid, Conn>,                // conn_id -> connection
     by_user: DashMap<Uuid, HashSet<Uuid>>,     // user_id -> conn_ids (one user, many devices)
     by_server: DashMap<Uuid, HashSet<Uuid>>,   // server_id -> conn_ids
+    statuses: DashMap<Uuid, String>,           // user_id -> the status they picked (online if absent)
+    voice: DashMap<Uuid, HashSet<Uuid>>,       // voice channel_id -> users currently in the call
+}
+
+/// What `unregister` tells the caller about the connection that just went away.
+pub struct Departed {
+    pub user_id: Uuid,
+    /// true if that was the user's last open connection
+    pub offline: bool,
+    pub servers: HashSet<Uuid>,
 }
 
 #[derive(Clone, Default)]
@@ -103,20 +118,28 @@ impl Gateway {
         conn_id
     }
 
-    pub fn unregister(&self, conn_id: Uuid) {
-        let Some((_, conn)) = self.inner.conns.remove(&conn_id) else { return };
+    pub fn unregister(&self, conn_id: Uuid) -> Option<Departed> {
+        let (_, conn) = self.inner.conns.remove(&conn_id)?;
 
         if let Some(mut set) = self.inner.by_user.get_mut(&conn.user_id) {
             set.remove(&conn_id);
         }
-        self.inner.by_user.remove_if(&conn.user_id, |_, s| s.is_empty());
+        let offline = self
+            .inner
+            .by_user
+            .remove_if(&conn.user_id, |_, s| s.is_empty())
+            .is_some();
+        if offline {
+            self.inner.statuses.remove(&conn.user_id); // a fresh login starts as "online" again
+        }
 
-        for server_id in conn.servers {
-            if let Some(mut set) = self.inner.by_server.get_mut(&server_id) {
+        for server_id in &conn.servers {
+            if let Some(mut set) = self.inner.by_server.get_mut(server_id) {
                 set.remove(&conn_id);
             }
-            self.inner.by_server.remove_if(&server_id, |_, s| s.is_empty());
+            self.inner.by_server.remove_if(server_id, |_, s| s.is_empty());
         }
+        Some(Departed { user_id: conn.user_id, offline, servers: conn.servers })
     }
 
     fn conn_ids_of_user(&self, user_id: Uuid) -> Vec<Uuid> {
@@ -232,6 +255,108 @@ impl Gateway {
         }
     }
 
+    // ---- presence ------------------------------------------------------------------------
+
+    /// "online" | "idle" | "dnd" | "offline". Someone who picked "invisible" reads as offline.
+    pub fn status_of(&self, user_id: Uuid) -> &'static str {
+        if !self.inner.by_user.contains_key(&user_id) {
+            return "offline";
+        }
+        let chosen = self.inner.statuses.get(&user_id).map(|s| s.clone());
+        match chosen.as_deref() {
+            Some("idle") => "idle",
+            Some("dnd") => "dnd",
+            Some("invisible") => "offline",
+            _ => "online",
+        }
+    }
+
+    pub fn is_online(&self, user_id: Uuid) -> bool {
+        self.inner.by_user.contains_key(&user_id)
+    }
+
+    pub fn set_status(&self, user_id: Uuid, status: &str) {
+        self.inner.statuses.insert(user_id, status.to_string());
+    }
+
+    /// Servers any of this user's connections are subscribed to.
+    pub fn servers_of_user(&self, user_id: Uuid) -> Vec<Uuid> {
+        let mut out = HashSet::new();
+        for conn_id in self.conn_ids_of_user(user_id) {
+            if let Some(c) = self.inner.conns.get(&conn_id) {
+                out.extend(c.servers.iter().copied());
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    /// Everyone who is online (and not invisible) among people who share these servers or are
+    /// these friends. This is the snapshot a client gets in `ready`.
+    pub fn visible_presences(&self, server_ids: &[Uuid], friend_ids: &[Uuid]) -> Vec<Value> {
+        let mut people: HashSet<Uuid> = friend_ids.iter().copied().collect();
+        for s in server_ids {
+            for conn_id in self.conn_ids_in_server(*s) {
+                if let Some(c) = self.inner.conns.get(&conn_id) {
+                    people.insert(c.user_id);
+                }
+            }
+        }
+        people
+            .into_iter()
+            .filter_map(|u| {
+                let status = self.status_of(u);
+                (status != "offline").then(|| json!({ "user_id": u, "status": status }))
+            })
+            .collect()
+    }
+
+    /// Tell everyone who can see this user (server-mates + friends) their status changed.
+    pub async fn broadcast_presence(&self, db: &DatabaseConnection, user_id: Uuid, servers: &[Uuid]) {
+        let payload = event("PRESENCE_UPDATE", &json!({ "user_id": user_id, "status": self.status_of(user_id) }));
+        for s in servers {
+            self.dispatch_server(*s, &payload);
+        }
+        match friend_ids(db, user_id).await {
+            Ok(friends) => self.send_to_users(&friends, &payload),
+            Err(e) => tracing::error!("broadcast_presence: friend lookup failed: {e:?}"),
+        }
+    }
+
+    // ---- who is in which voice channel ---------------------------------------------------
+
+    /// Returns true if this changed anything.
+    pub fn voice_join(&self, channel_id: Uuid, user_id: Uuid) -> bool {
+        self.inner.voice.entry(channel_id).or_default().insert(user_id)
+    }
+
+    pub fn voice_leave(&self, channel_id: Uuid, user_id: Uuid) -> bool {
+        let removed = match self.inner.voice.get_mut(&channel_id) {
+            Some(mut set) => set.remove(&user_id),
+            None => false,
+        };
+        self.inner.voice.remove_if(&channel_id, |_, s| s.is_empty());
+        removed
+    }
+
+    pub fn voice_members(&self, channel_id: Uuid) -> Vec<Uuid> {
+        self.inner
+            .voice
+            .get(&channel_id)
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// channel -> users, for just the channels asked about (empty channels left out).
+    pub fn voice_snapshot(&self, channel_ids: &[Uuid]) -> HashMap<Uuid, Vec<Uuid>> {
+        channel_ids
+            .iter()
+            .filter_map(|c| {
+                let members = self.voice_members(*c);
+                (!members.is_empty()).then(|| (*c, members))
+            })
+            .collect()
+    }
+
     // ---- revoking sessions -----------------------------------------------------------------
 
     /// Call right after deleting a session row (logout), so its open socket dies too.
@@ -263,6 +388,17 @@ impl Gateway {
     }
 }
 
+pub async fn friend_ids(db: &DatabaseConnection, user_id: Uuid) -> Result<Vec<Uuid>, DbErr> {
+    Ok(relationships::Entity::find()
+        .filter(relationships::Column::UserId.eq(user_id))
+        .filter(relationships::Column::Kind.eq("friend"))
+        .all(db)
+        .await?
+        .into_iter()
+        .map(|r| r.other_id)
+        .collect())
+}
+
 // ---------------------------------------------------------------------------------------------
 // Messages from the client
 // ---------------------------------------------------------------------------------------------
@@ -273,6 +409,7 @@ enum ClientMessage {
     Identify { token: String },
     Heartbeat,
     Typing { channel_id: Uuid },
+    SetStatus { status: String },
 }
 
 // GET /gateway (upgrade). No auth here: a browser/webview WebSocket can't set an
@@ -303,13 +440,14 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
     // 2. identify (10 second window, otherwise hang up)
     let identified = tokio::time::timeout(Duration::from_secs(10), wait_for_identify(&mut stream, &state)).await;
-    let Ok(Some(auth_user)) = identified else {
+    let Ok(Some(auth)) = identified else {
         let _ = sink.send(Message::Close(None)).await;
         return;
     };
+    let user_id = auth.user.id;
 
     // 3. ready: initial snapshot
-    let (ready, server_ids) = match build_ready(&state.db, auth_user.user.id).await {
+    let (ready, server_ids) = match build_ready(&state, user_id).await {
         Ok(r) => r,
         Err(e) => {
             tracing::error!("gateway: building ready failed: {e:?}");
@@ -320,12 +458,16 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         return;
     }
 
-    // 4. register the mailbox
+    // 4. register the mailbox (and announce ourselves if this is the user's first device)
     let (tx, mut rx) = mpsc::channel::<String>(QUEUE_SIZE);
     let shutdown = Arc::new(Notify::new());
+    let first_connection = !state.gw_v1.is_online(user_id);
     let conn_id = state
         .gw_v1
-        .register(auth_user.user.id, auth_user.session_id, tx.clone(), &server_ids, shutdown.clone());
+        .register(user_id, auth.session_id, tx.clone(), &server_ids, shutdown.clone());
+    if first_connection {
+        state.gw_v1.broadcast_presence(&state.db, user_id, &server_ids).await;
+    }
 
     // 5. writer task: mailbox -> socket
     let writer = tokio::spawn(async move {
@@ -346,7 +488,7 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         match frame {
             Ok(Some(Ok(Message::Text(text)))) => {
                 if let Ok(msg) = serde_json::from_str::<ClientMessage>(&text) {
-                    dispatch(msg, &state, &auth_user, &tx).await;
+                    dispatch(msg, &state, &auth, &tx).await;
                 }
             }
             Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Ok(Some(Err(_))) | Err(_) => break,
@@ -354,8 +496,13 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
         }
     }
 
-    // 7. cleanup
-    state.gw_v1.unregister(conn_id);
+    // 7. cleanup (and tell people if that was the last device)
+    if let Some(gone) = state.gw_v1.unregister(conn_id) {
+        if gone.offline {
+            let servers: Vec<Uuid> = gone.servers.into_iter().collect();
+            state.gw_v1.broadcast_presence(&state.db, gone.user_id, &servers).await;
+        }
+    }
     writer.abort();
 }
 
@@ -364,6 +511,7 @@ async fn dispatch(msg: ClientMessage, state: &AppState, auth: &AuthUser, tx: &mp
     match msg {
         ClientMessage::Heartbeat => on_heartbeat(tx),
         ClientMessage::Typing { channel_id } => on_typing(state, auth, channel_id).await,
+        ClientMessage::SetStatus { status } => on_set_status(state, auth, &status).await,
         ClientMessage::Identify { .. } => {} // already identified; ignore repeats
     }
 }
@@ -372,25 +520,33 @@ fn on_heartbeat(tx: &mpsc::Sender<String>) {
     let _ = tx.try_send(json!({ "op": "heartbeat_ack" }).to_string());
 }
 
-async fn on_typing(state: &AppState, auth_user: &AuthUser, channel_id: Uuid) {
+async fn on_typing(state: &AppState, auth: &AuthUser, channel_id: Uuid) {
     // can_view + can_send, resolved with the same permission code the HTTP handlers use
-    let Ok(acc) = channel_access(&state.db, channel_id, auth_user.user.id).await else { return };
+    let Ok(acc) = channel_access(&state.db, channel_id, auth.user.id).await else { return };
     if !acc.perms.contains(Perms::SEND_MESSAGES) {
         return;
     }
-    let payload = event("TYPING_START", &json!({ "channel_id": channel_id, "user_id": auth_user.user.id }));
-    state
-        .gw_v1
-        .dispatch_channel(&state.db, acc.server_id, channel_id, &payload)
-        .await;
+    let payload = event("TYPING_START", &json!({ "channel_id": channel_id, "user_id": auth.user.id }));
+    acc.dispatch(state, &payload).await; // works for server channels and DMs
     // TODO later: rate limit typing (one event per few seconds per user/channel)
+}
+
+async fn on_set_status(state: &AppState, auth: &AuthUser, status: &str) {
+    if !matches!(status, "online" | "idle" | "dnd" | "invisible") {
+        return;
+    }
+    let user_id = auth.user.id;
+    state.gw_v1.set_status(user_id, status);
+    let servers = state.gw_v1.servers_of_user(user_id);
+    state.gw_v1.broadcast_presence(&state.db, user_id, &servers).await;
 }
 
 // ---------------------------------------------------------------------------------------------
 // The "ready" snapshot
 // ---------------------------------------------------------------------------------------------
 
-async fn build_ready(db: &DatabaseConnection, user_id: Uuid) -> Result<(String, Vec<Uuid>), DbErr> {
+async fn build_ready(state: &AppState, user_id: Uuid) -> Result<(String, Vec<Uuid>), DbErr> {
+    let db = &state.db;
     let user = users::Entity::find_by_id(user_id)
         .one(db)
         .await?
@@ -409,6 +565,9 @@ async fn build_ready(db: &DatabaseConnection, user_id: Uuid) -> Result<(String, 
         .await?;
 
     let server_ids: Vec<Uuid> = servers.iter().map(|s| s.id).collect();
+    let dm_channels = dms::list_for_user(db, user_id).await?;
+    let friends = friend_ids(db, user_id).await?;
+    let presences = state.gw_v1.visible_presences(&server_ids, &friends);
 
     // Entities don't derive Serialize, so build the JSON by hand (or make DTOs, like UserGetDto).
     let servers_json: Vec<_> = servers
@@ -436,7 +595,13 @@ async fn build_ready(db: &DatabaseConnection, user_id: Uuid) -> Result<(String, 
 
     let payload = json!({
         "op": "ready",
-        "d": { "user": UserGetDto::from(user), "servers": servers_json, "read_states": read_json }
+        "d": {
+            "user": UserGetDto::from(user),
+            "servers": servers_json,
+            "dm_channels": dm_channels,
+            "read_states": read_json,
+            "presences": presences,
+        }
     });
     Ok((payload.to_string(), server_ids))
 }

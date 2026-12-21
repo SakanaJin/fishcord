@@ -9,7 +9,7 @@ use async_trait::async_trait;
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: Uuid,
-    pub server_id: Uuid,
+    pub server_id: Option<Uuid>,
     pub parent_id: Option<Uuid>,
     pub last_message_id: Option<Uuid>,
     #[sea_orm(column_type = "Text")]
@@ -34,6 +34,8 @@ pub enum Relation {
         on_delete = "SetNull"
     )]
     SelfRef,
+    #[sea_orm(has_one = "super::dm_channels::Entity")]
+    DmChannels,
     #[sea_orm(has_many = "super::invites::Entity")]
     Invites,
     #[sea_orm(has_many = "super::messages::Entity")]
@@ -57,6 +59,12 @@ pub enum Relation {
 impl Related<super::channel_overwrites::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::ChannelOverwrites.def()
+    }
+}
+
+impl Related<super::dm_channels::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::DmChannels.def()
     }
 }
 

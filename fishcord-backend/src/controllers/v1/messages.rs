@@ -22,10 +22,12 @@ use super::dtos::{
     MessageCreateDto,
     MessageUpdateDto,
 };
+use super::link_embeds;
+use super::dms;
 use super::gateway::event;
 use crate::{
-    auth::AuthUser, controllers::v1::dtos::AnyPagination, entities::{attachments, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, server_members}, state::AppState, utils::{
-        Response, access::{self, channel_access,}, perms::Perms}
+    auth::AuthUser, controllers::v1::dtos::AnyPagination, entities::{attachments, channels, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, roles, server_members}, state::AppState, utils::{
+        Response, access::{self, channel_access,}, link_preview, perms::Perms}
 };
 
 const MAX_CONTENT_SIZE: usize = 7777;
@@ -140,6 +142,7 @@ async fn update_read_states(
     let read_state = read_states::ActiveModel {
         user_id: Set(author_id),
         channel_id: Set(channel_id),
+        server_id: Set(Some(server_id)),
         last_read_message_id: Set(Some(message_id)),
         mention_count: Set(0),
         ..Default::default()
@@ -193,6 +196,7 @@ async fn update_read_states(
         read_states::ActiveModel {
             user_id: Set(user_id),
             channel_id: Set(channel_id),
+            server_id: Set(Some(server_id)),
             mention_count: Set(1),
             ..Default::default()
         }
@@ -239,7 +243,45 @@ pub async fn create(
     if content.chars().count() > MAX_CONTENT_SIZE {
         return Err(Response::bad_form_field("content", format!("message too long: >{MAX_CONTENT_SIZE}")));
     }
-    let mention_dto = parse_mentions(&content);
+    let mut mention_dto = parse_mentions(&content);
+
+    match acc.server_id {
+        Some(sid) => {
+            // users: only people who are actually in this server
+            if !mention_dto.users.is_empty() {
+                let members: HashSet<Uuid> = server_members::Entity::find()
+                    .filter(server_members::Column::ServerId.eq(sid))
+                    .filter(server_members::Column::UserId.is_in(mention_dto.users.clone()))
+                    .all(&state.db)
+                    .await?
+                    .into_iter()
+                    .map(|m| m.user_id)
+                    .collect();
+                mention_dto.users.retain(|u| members.contains(u));
+            }
+            // roles + @everyone need MENTION_EVERYONE, and roles must belong to this server
+            if !acc.perms.contains(Perms::MENTION_EVERYONE) {
+                mention_dto.roles.clear();
+                mention_dto.everyone = Some(false);
+            } else if !mention_dto.roles.is_empty() {
+                let valid: HashSet<Uuid> = roles::Entity::find()
+                    .filter(roles::Column::ServerId.eq(sid))
+                    .filter(roles::Column::Id.is_in(mention_dto.roles.clone()))
+                    .all(&state.db)
+                    .await?
+                    .into_iter()
+                    .map(|r| r.id)
+                    .collect();
+                mention_dto.roles.retain(|r| valid.contains(r) && *r != sid); // never the @everyone role itself
+            }
+        }
+        None => {
+            // a DM: only the two people can be mentioned, and there are no roles
+            mention_dto.users.retain(|u| acc.participants.contains(u));
+            mention_dto.roles.clear();
+            mention_dto.everyone = Some(false);
+        }
+    }
 
     let message_id = Uuid::now_v7();
     let txn = state.db.begin().await?;
@@ -247,7 +289,7 @@ pub async fn create(
         id: Set(message_id),
         channel_id: Set(id),
         author_id: Set(Some(auth.user.id)),
-        content: Set(content),
+        content: Set(content.clone()),
         reply_to_id: Set(dto.reply_to_id),
         mention_everyone: Set(mention_dto.everyone.unwrap_or(false)),
         ..Default::default()
@@ -290,6 +332,11 @@ pub async fn create(
         .exec(&txn)
         .await?;
     }
+    channels::Entity::update_many()
+        .col_expr(channels::Column::LastMessageId, Expr::value(message_id))
+            .filter(channels::Column::Id
+            .eq(id))
+            .exec(&txn).await?;
     txn.commit().await?;
     let (
         attachments,
@@ -302,11 +349,17 @@ pub async fn create(
         message.find_related(message_role_mentions::Entity).all(&state.db),
         message.find_related(message_user_mentions::Entity).all(&state.db),
     )?;
-    if let Err(e) = update_read_states(&state.db, acc.server_id, id, message_id, auth.user.id, &mention_dto.users, &mention_dto.roles, mention_dto.everyone.unwrap_or(false)).await {
-        tracing::error!("updating read states failed {e}");
-    }
     let message_get_dto: MessageGetDto = (message, attachments, reactions, role_mentions, user_mentions).into();
-    state.gw_v1.dispatch_channel(&state.db, acc.server_id, id, &event("MESSAGE_CREATE", &message_get_dto)).await;
+    match acc.server_id {
+        Some(sid) => { update_read_states(&state.db, sid, id, message_id, auth.user.id, &mention_dto.users, &mention_dto.roles, mention_dto.everyone.unwrap_or(false)).await? }
+        None => {
+            if let Err(e) = dms::bump_dm_read_state(&state.db, id, message_id, auth.user.id, &acc.participants).await {
+                tracing::error!("updating dm read state failed {e}");
+            }
+        }
+    }
+    acc.dispatch(&state, &event("MESSAGE_CREATE", &message_get_dto)).await;
+    link_embeds::spawn(state.clone(), acc.audience(), message_id, content, false);
     Ok(Response::ok(message_get_dto))
 }
 
@@ -328,7 +381,7 @@ pub async fn edit(
     }
     let content = check_content(&dto.content)?;
     let mut message_active: messages::ActiveModel = message.into();
-    message_active.content = Set(content);
+    message_active.content = Set(content.clone());
     message_active.edited_at = Set(Some(chrono::Utc::now().into()));
     let message_inserted = message_active.insert(&state.db).await?;
     let (
@@ -343,7 +396,8 @@ pub async fn edit(
         message_inserted.find_related(message_user_mentions::Entity).all(&state.db),
     )?;
     let message_get_dto: MessageGetDto = (message_inserted, attachments, reactions, role_mentions, user_mentions).into();
-    state.gw_v1.dispatch_channel(&state.db, acc.server_id, channel_id, &event("MESSAGE_UPDATE", &message_get_dto)).await;
+    link_embeds::spawn(state.clone(), acc.audience(), message_id, content, true);
+    acc.dispatch(&state, &event("MESSAGE_UPDATE", &message_get_dto)).await;
     Ok(Response::ok(message_get_dto))
 }
 
@@ -362,6 +416,9 @@ pub async fn delete(
         acc.require(Perms::MANAGE_MESSAGES)?;
     }
     let attachments = message.find_related(attachments::Entity).all(&state.db).await?;
+    for k in link_preview::image_keys(&message.embeds) { 
+        crate::utils::media::delete(&k).await; 
+    }
     message.delete(&state.db).await?;
     for attachment in attachments {
         if let Err(err) = tokio::fs::remove_file(attachment.storage_key).await {
@@ -370,7 +427,8 @@ pub async fn delete(
             }
         }
     }
-    state.gw_v1.dispatch_channel(&state.db, acc.server_id, channel_id, &event("MESSAGE_DELETE", &serde_json::json!({"id": message_id, "channel_id": channel_id}))).await;
+    let payload = &event("MESSAGE_DELETE", &serde_json::json!({"id": message_id, "channel_id": channel_id}));
+    acc.dispatch(&state, &payload).await;
     Ok(Response::ok(()))
 }
 

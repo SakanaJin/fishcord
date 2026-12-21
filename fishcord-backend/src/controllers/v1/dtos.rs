@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 
 use crate::entities::{attachments, channels, invites, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, roles, server_members, servers, users, emojis, };
 use crate::utils::media;
+use crate::utils::link_preview::Embed;
 
 // [ websocket ] ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -41,7 +42,7 @@ pub struct PageDto<T> {
 
 // [ users and auth ] ///////////////////////////////////////////////////////////////////////////////////
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone)]
 pub struct UserGetDto {
     pub id: Uuid,
     pub username: String,
@@ -383,6 +384,50 @@ pub fn summarize_reactions(mut rows: Vec<message_reactions::Model>, viewer: Opti
     out
 }
 
+// [ embeds ] ///////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Deserialize, Serialize)]
+pub struct EmbedDto {
+    pub url: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub site_name: Option<String>,
+    pub image_url: Option<String>,
+    pub image_width: Option<u32>,
+    pub image_height: Option<u32>,
+}
+impl From<Embed> for EmbedDto {
+    fn from(e: Embed) -> Self {
+        Self { url: e.url, title: e.title, description: e.description, site_name: e.site_name,
+               image_url: e.image_key.as_deref().map(media::media_url),
+               image_width: e.image_width, image_height: e.image_height }
+    }
+}
+
+// [ voice ] ////////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Serialize)]
+pub struct VoiceTokenDto {
+    /// the LiveKit server the client should connect to
+    pub url: String,
+    pub token: String,
+    pub room: Uuid,
+}
+
+// [ dms ] //////////////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Serialize, Clone)]
+pub struct DmChannelDto {
+    pub id: Uuid,
+    pub user: UserGetDto,
+    pub last_message_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub struct OpenDmDto {
+    pub user_id: Uuid,
+}
+
 // [ invites ] //////////////////////////////////////////////////////////////////////////////////////////
 
 #[derive(Deserialize, Serialize)]
@@ -477,7 +522,7 @@ pub struct BotCreateDto {
 
 #[derive(Deserialize, Serialize)]
 pub struct ReadStateGetDto {
-    server_id: Uuid,
+    server_id: Option<Uuid>,
     channel_id: Uuid,
     last_read_message_id: Option<Uuid>,
     mention_count: i32,

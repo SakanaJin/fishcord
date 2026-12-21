@@ -55,7 +55,7 @@ async fn announce(state: &AppState, acc: &ChannelAccess, t: &str, channel_id: Uu
         t,
         &json!({ "channel_id": channel_id, "message_id": message_id, "user_id": user_id, "emoji": emoji }),
     );
-    state.gw_v1.dispatch_channel(&state.db, acc.server_id, channel_id, &payload).await;
+    acc.dispatch(state, &payload).await;
 }
 
 // PUT /api/v1/channels/:channel_id/messages/:message_id/reactions/:emoji

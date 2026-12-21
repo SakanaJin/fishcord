@@ -155,7 +155,7 @@ pub async fn create(
     let tid = Uuid::now_v7();
     let vid = Uuid::now_v7();
     let text_category_active = channels::ActiveModel {
-        server_id: Set(sid),
+        server_id: Set(Some(sid)),
         parent_id: Set(None),
         last_message_id: Set(None),
         kind: Set("category".to_string()),
@@ -166,7 +166,7 @@ pub async fn create(
         ..Default::default()
     };
     let voice_category_active = channels::ActiveModel {
-        server_id: Set(sid),
+        server_id: Set(Some(sid)),
         parent_id: Set(None),
         last_message_id: Set(None),
         kind: Set("category".to_string()),
@@ -177,7 +177,7 @@ pub async fn create(
         ..Default::default()
     };
     let text_general_active = channels::ActiveModel {
-        server_id: Set(sid),
+        server_id: Set(Some(sid)),
         parent_id: Set(Some(tid)),
         last_message_id: Set(None),
         kind: Set("text".to_string()),
@@ -187,7 +187,7 @@ pub async fn create(
         ..Default::default()
     };
     let voice_general_active = channels::ActiveModel {
-        server_id: Set(sid),
+        server_id: Set(Some(sid)),
         parent_id: Set(Some(vid)),
         last_message_id: Set(None),
         kind: Set("voice".to_string()),
