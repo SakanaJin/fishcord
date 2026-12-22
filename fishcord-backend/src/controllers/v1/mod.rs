@@ -44,4 +44,5 @@ pub fn router() -> Router<AppState> {
         .nest("/channels", voice::channel_router())
         .nest("/servers", voice::server_router())
         .nest("/voice", voice::webhook_router())
+        .nest("/gateway", gateway::router())
 }

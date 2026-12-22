@@ -25,6 +25,8 @@ use axum::{
         State,
     },
     response::Response as Res,
+    Router, 
+    routing::get,
 };
 use dashmap::DashMap;
 use futures_util::{stream::SplitStream, SinkExt, StreamExt};
@@ -47,6 +49,11 @@ use crate::{
 
 const HEARTBEAT_MS: u64 = 30_000;
 const QUEUE_SIZE: usize = 256;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/", get(ws_handler))
+}
 
 /// Build a pushed event: {"op":"dispatch","t":"MESSAGE_CREATE","d":{..}}.
 /// Serialize ONCE, then send the same string to every recipient.

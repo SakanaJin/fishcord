@@ -45,4 +45,4 @@ runb:
 	cargo run --bin fishcord-backend
 
 gen:
-	@echo cargo run --bin fishy -- gen -e example@example.com
+	cargo run --bin fishy -- gen -e example@example.com

@@ -349,7 +349,7 @@ pub async fn create(
         message.find_related(message_role_mentions::Entity).all(&state.db),
         message.find_related(message_user_mentions::Entity).all(&state.db),
     )?;
-    let message_get_dto: MessageGetDto = (message, attachments, reactions, role_mentions, user_mentions).into();
+    let message_get_dto: MessageGetDto = (message, dto.snowflake_id, attachments, reactions, role_mentions, user_mentions).into();
     match acc.server_id {
         Some(sid) => { update_read_states(&state.db, sid, id, message_id, auth.user.id, &mention_dto.users, &mention_dto.roles, mention_dto.everyone.unwrap_or(false)).await? }
         None => {
@@ -383,7 +383,7 @@ pub async fn edit(
     let mut message_active: messages::ActiveModel = message.into();
     message_active.content = Set(content.clone());
     message_active.edited_at = Set(Some(chrono::Utc::now().into()));
-    let message_inserted = message_active.insert(&state.db).await?;
+    let message_inserted = message_active.update(&state.db).await?;
     let (
         attachments,
         reactions,

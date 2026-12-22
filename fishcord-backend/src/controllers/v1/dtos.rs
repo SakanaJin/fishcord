@@ -299,6 +299,7 @@ impl From<attachments::Model> for AttachmentGetDto {
 #[derive(Deserialize, Serialize)]
 pub struct MessageGetDto {
     pub id: Uuid,
+    pub snowflake_id: Option<Uuid>,
     pub channel_id: Uuid, //channel or user's dm
     pub author_id: Option<Uuid>,
     pub content: String, 
@@ -312,6 +313,15 @@ pub struct MessageGetDto {
     pub mentions: MentionsDto,
 }
 
+type ConsolidatedMessageRowSnow = (
+    messages::Model,
+    Uuid,
+    Vec<attachments::Model>,
+    Vec<message_reactions::Model>,
+    Vec<message_role_mentions::Model>,
+    Vec<message_user_mentions::Model>,
+);
+
 type ConsolidatedMessageRow = (
     messages::Model,
     Vec<attachments::Model>,
@@ -321,9 +331,23 @@ type ConsolidatedMessageRow = (
 );
 
 impl MessageGetDto {
+    pub fn build_snow((message, snowflake, attachments, reactions, role_mentions, user_mentions): ConsolidatedMessageRowSnow, viewer: Option<Uuid>) -> Self {
+        Self {
+            id: message.id, channel_id: message.channel_id, author_id: message.author_id,
+            snowflake_id: Some(snowflake),
+            content: message.content, reply_to_id: message.reply_to_id, pinned: message.pinned,
+            mentions_everyone: message.mention_everyone,
+            edited_at: message.edited_at.map(Into::into), created_at: message.created_at.into(),
+            attachments: attachments.into_iter().map(|a| a.into()).collect(),
+            reactions: summarize_reactions(reactions, viewer),
+            mentions: (role_mentions, user_mentions).into(),
+        }
+    }
+
     pub fn build((message, attachments, reactions, role_mentions, user_mentions): ConsolidatedMessageRow, viewer: Option<Uuid>) -> Self {
         Self {
             id: message.id, channel_id: message.channel_id, author_id: message.author_id,
+            snowflake_id: None,
             content: message.content, reply_to_id: message.reply_to_id, pinned: message.pinned,
             mentions_everyone: message.mention_everyone,
             edited_at: message.edited_at.map(Into::into), created_at: message.created_at.into(),
@@ -338,9 +362,13 @@ impl From<ConsolidatedMessageRow> for MessageGetDto {
     fn from(row: ConsolidatedMessageRow) -> Self { Self::build(row, None) } // for events: no "me"
 }
 
+impl From<ConsolidatedMessageRowSnow> for MessageGetDto {
+    fn from(row: ConsolidatedMessageRowSnow) -> Self { Self::build_snow(row, None) } // for events: no "me"
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct MessageCreateDto {
-    pub id: Uuid,
+    pub snowflake_id: Uuid,
     pub content: String,
     pub reply_to_id: Option<Uuid>,
     #[serde(default)]

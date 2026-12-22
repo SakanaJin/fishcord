@@ -25,7 +25,7 @@ const MAX_NAME_SIZE: usize = 100;
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/:id", post(create))
+        .route("/:id/roles", post(create))
         .route("/:server_id/roles/:role_id", put(update))
         .route("/:server_id/roles/:role_id", del(delete))
         .route("/:server_id/roles/:role_id/users/:user_id", post(assign))
