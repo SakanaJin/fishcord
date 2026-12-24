@@ -1,6 +1,6 @@
 use axum::{
     extract::{DefaultBodyLimit, Multipart, Path, State},
-    routing::{get, patch},
+    routing::{get, put},
     Json, Router,
 };
 use sea_orm::{
@@ -25,14 +25,14 @@ use crate::{
     },
 };
 
-const MAX_EMOJI_BYTES: usize = 256 * 1024;
+const MAX_EMOJI_BYTES: usize = 10_000_000;
 const MAX_EMOJI_SIDE: u32 = 512;
 const MAX_EMOJIS_PER_SERVER: u64 = 50;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/:server_id/emojis", get(list).post(create))
-        .route("/:server_id/emojis/:emoji_id", patch(rename).delete(remove))
+        .route("/:server_id/emojis/:emoji_id", put(rename).delete(remove))
         .layer(DefaultBodyLimit::max(MAX_EMOJI_BYTES + 64 * 1024))
 }
 

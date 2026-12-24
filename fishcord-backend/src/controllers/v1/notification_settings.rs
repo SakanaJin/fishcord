@@ -14,6 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use super::dtos::{
+    NotificationSettingDto,
+    PutSettingDto,
+};
 use super::gateway::event;
 use crate::{
     auth::AuthUser,
@@ -27,27 +31,6 @@ pub fn router() -> Router<AppState> {
         "/:server_id/notification-settings",
         get(list).put(put_setting).delete(reset),
     )
-}
-
-#[derive(Serialize, Clone)]
-pub struct NotificationSettingDto {
-    pub channel_id: Option<Uuid>,
-    /// "all" | "mentions" | "none"
-    pub level: String,
-    pub muted_until: Option<DateTime<Utc>>,
-}
-
-impl From<notification_settings::Model> for NotificationSettingDto {
-    fn from(m: notification_settings::Model) -> Self {
-        Self { channel_id: m.channel_id, level: m.level, muted_until: m.muted_until.map(Into::into) }
-    }
-}
-
-#[derive(Deserialize)]
-pub struct PutSettingDto {
-    pub channel_id: Option<Uuid>,
-    pub level: String,
-    pub muted_until: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]

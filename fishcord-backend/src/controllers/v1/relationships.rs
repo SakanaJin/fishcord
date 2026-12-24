@@ -17,7 +17,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::dtos::UserGetDto;
+use super::dtos::{
+    RelationshipGetDto,
+    FriendRequestDto,
+};
 use super::gateway::event;
 use crate::{
     auth::AuthUser,
@@ -31,18 +34,6 @@ pub fn router() -> Router<AppState> {
         .route("/", get(list).post(send_request))
         .route("/:user_id", put(accept).delete(remove))
         .route("/:user_id/block", put(block))
-}
-
-#[derive(Serialize)]
-pub struct RelationshipGetDto {
-    pub user: UserGetDto,
-    /// "friend" | "pending_out" | "pending_in" | "blocked"
-    pub kind: String,
-}
-
-#[derive(Deserialize)]
-pub struct FriendRequestDto {
-    pub username: String,
 }
 
 fn rel_dto(user: users::Model, kind: &str) -> RelationshipGetDto {

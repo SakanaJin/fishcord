@@ -10,7 +10,7 @@ pub async fn read_file(mut field: Field<'_>, max_bytes: usize) -> Result<Vec<u8>
     while let Some(chunk) = field
         .chunk()
         .await
-        .map_err(|_| Response::bad_request("upload was interrupted"))?
+        .map_err(|e| {tracing::error!("file chunk error: {e:?}"); Response::bad_request("upload was interrupted")})?
     {
         if out.len() + chunk.len() > max_bytes {
             let mut r: Response = Response::new(StatusCode::PAYLOAD_TOO_LARGE);

@@ -45,4 +45,5 @@ pub fn router() -> Router<AppState> {
         .nest("/servers", voice::server_router())
         .nest("/voice", voice::webhook_router())
         .nest("/gateway", gateway::router())
+        .nest("/servers", emojis::router())
 }

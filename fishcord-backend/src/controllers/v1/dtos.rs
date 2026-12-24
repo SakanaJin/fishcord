@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
 
-use crate::entities::{attachments, channels, invites, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, read_states, roles, server_members, servers, users, emojis, };
+use crate::entities::{attachments, channels, emojis, invites, member_roles, message_reactions, message_role_mentions, message_user_mentions, messages, notification_settings, read_states, roles, server_members, servers, users, };
 use crate::utils::media;
 use crate::utils::link_preview::Embed;
 
@@ -388,7 +388,7 @@ pub struct EmojiGetDto { pub id: Uuid, pub server_id: Uuid, pub name: String, pu
 impl From<emojis::Model> for EmojiGetDto {
     fn from(e: emojis::Model) -> Self {
         Self { id: e.id, server_id: e.server_id, name: e.name, animated: e.animated,
-               url: media::media_url(&e.storage_key), created_by: e.created_by }
+               url: e.storage_key, created_by: e.created_by }
     }
 }
 
@@ -565,4 +565,46 @@ impl From<read_states::Model> for ReadStateGetDto {
             mention_count: rs.mention_count,
         }
     }
+}
+
+// [ relationships ] ////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Serialize)]
+pub struct RelationshipGetDto {
+    pub user: UserGetDto,
+    /// "friend" | "pending_out" | "pending_in" | "blocked"
+    pub kind: String,
+}
+
+#[derive(Deserialize)]
+pub struct FriendRequestDto {
+    pub username: String,
+}
+
+// [ notifications ] ////////////////////////////////////////////////////////////////////////////////////
+
+#[derive(Serialize, Clone)]
+pub struct NotificationSettingDto {
+    pub channel_id: Option<Uuid>,
+    /// "all" | "mentions" | "none"
+    pub level: String,
+    pub muted_until: Option<DateTime<Utc>>,
+}
+
+impl From<notification_settings::Model> for NotificationSettingDto {
+    fn from(m: notification_settings::Model) -> Self {
+        Self { channel_id: m.channel_id, level: m.level, muted_until: m.muted_until.map(Into::into) }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PutSettingDto {
+    pub channel_id: Option<Uuid>,
+    pub level: String,
+    pub muted_until: Option<DateTime<Utc>>,
+}
+
+#[derive(Deserialize)]
+pub struct ResetQuery {
+    pub channel_id: Option<Uuid>,
 }
