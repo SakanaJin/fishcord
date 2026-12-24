@@ -1,0 +1,27 @@
+/*
+ * @name Sand
+ * @author fishcord
+ * @description A warm beige theme to show how custom themes work. Copy it and change things.
+ */
+
+/* Colors: override the tokens and every component follows. */
+:root {
+  --background: #d6d1bc;
+  --foreground: #4a4538;
+  --card: #cbc6af;
+  --card-foreground: #4a4538;
+  --muted: #bdb8a1;
+  --muted-foreground: #77715c;
+  --border: #a9a38a;
+  --input: #a9a38a;
+  --ring: #4a4538;
+  --primary: #4a4538;
+  --primary-foreground: #d6d1bc;
+  --radius: 0px; /* square corners */
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+}
+
+/* Layout and details: target the stable data-part hooks (see THEMING.md). */
+[data-part="sidebar"] { border-right: 2px solid var(--border); }
+[data-part="auth-title"] { letter-spacing: 0.25em; text-transform: uppercase; }
+[data-part="server-item"]:hover { background: var(--primary); color: var(--primary-foreground); }

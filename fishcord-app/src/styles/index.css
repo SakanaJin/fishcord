@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------------------------------
+   THEME TOKENS. This block is the public theme API: custom themes override these variables
+   (see THEMING.md). Components only ever use the names below, never raw colors.
+   ------------------------------------------------------------------------------------------ */
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #1c1c1f;
+  --card: #f6f6f7;
+  --card-foreground: #1c1c1f;
+  --muted: #ececee;
+  --muted-foreground: #6b6b73;
+  --border: #dcdce0;
+  --input: #cfcfd5;
+  --ring: #5865f2;
+  --primary: #5865f2;
+  --primary-foreground: #ffffff;
+  --destructive: #d83c3e;
+  --destructive-foreground: #ffffff;
+  --success: #2a9d5c;
+
+  --radius: 0.5rem;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #1a1a1e;
+  --foreground: #e8e8ec;
+  --card: #232328;
+  --card-foreground: #e8e8ec;
+  --muted: #2d2d33;
+  --muted-foreground: #9a9aa5;
+  --border: #35353c;
+  --input: #42424a;
+  --ring: #7983f5;
+  --primary: #6a75f3;
+  --primary-foreground: #ffffff;
+  --destructive: #e5575a;
+  --destructive-foreground: #ffffff;
+  --success: #3fbf7a;
+}
+
+/* Let Tailwind utilities (bg-background, text-muted-foreground, ...) read the tokens above. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
