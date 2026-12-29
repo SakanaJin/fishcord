@@ -5,7 +5,7 @@ mod controllers;
 mod utils;
 
 use axum::{
-    http::{HeaderValue, Method, header::X_CONTENT_TYPE_OPTIONS},
+    http::{HeaderValue, Method, header::{X_CONTENT_TYPE_OPTIONS, CONTENT_TYPE, AUTHORIZATION}},
     Router,
 };
 use sea_orm::{Database};
@@ -114,7 +114,7 @@ async fn main() {
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)
         .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::PUT, Method::DELETE])
-        .allow_headers([axum::http::header::CONTENT_TYPE])
+        .allow_headers([CONTENT_TYPE, AUTHORIZATION])
         .allow_credentials(true);
 
     let app = Router::new()
