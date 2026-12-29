@@ -203,6 +203,7 @@ pub struct BanDto {
 #[derive(Deserialize, Serialize)]
 pub struct ChannelGetDto {
     pub id: Uuid,
+    pub parent_id: Option<Uuid>,
     pub last_message_id: Option<Uuid>,
     pub name: String,
     pub position: i32,
@@ -215,6 +216,7 @@ impl From<channels::Model> for ChannelGetDto {
     fn from(channel: channels::Model) -> Self {
         Self {
             id: channel.id,
+            parent_id: channel.parent_id,
             name: channel.name,
             position: channel.position,
             kind: channel.kind,
@@ -311,6 +313,7 @@ pub struct MessageGetDto {
     pub attachments: Vec<AttachmentGetDto>,
     pub reactions: Vec<ReactionSummaryDto>,
     pub mentions: MentionsDto,
+    pub embeds: Vec<EmbedDto>,
 }
 
 type ConsolidatedMessageRowSnow = (
@@ -341,6 +344,11 @@ impl MessageGetDto {
             attachments: attachments.into_iter().map(|a| a.into()).collect(),
             reactions: summarize_reactions(reactions, viewer),
             mentions: (role_mentions, user_mentions).into(),
+            embeds: serde_json::from_value::<Vec<Embed>>(message.embeds.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .map(EmbedDto::from)
+                .collect(),
         }
     }
 
@@ -354,6 +362,11 @@ impl MessageGetDto {
             attachments: attachments.into_iter().map(|a| a.into()).collect(),
             reactions: summarize_reactions(reactions, viewer),
             mentions: (role_mentions, user_mentions).into(),
+            embeds: serde_json::from_value::<Vec<Embed>>(message.embeds.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .map(EmbedDto::from)
+                .collect(),
         }
     }
 }
