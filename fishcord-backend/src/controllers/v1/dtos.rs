@@ -603,8 +603,3 @@ pub struct PutSettingDto {
     pub level: String,
     pub muted_until: Option<DateTime<Utc>>,
 }
-
-#[derive(Deserialize)]
-pub struct ResetQuery {
-    pub channel_id: Option<Uuid>,
-}
