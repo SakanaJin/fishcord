@@ -14,7 +14,7 @@
       {
         "label": "main",
         "title": "fishcord",
-        "width": 1300,
+        "width": 1100,
         "height": 720,
         "minWidth": 900,
         "minHeight": 520
@@ -27,12 +27,6 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
-    ]
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

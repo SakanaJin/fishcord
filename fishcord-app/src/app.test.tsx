@@ -194,7 +194,7 @@ describe("app", () => {
     });
     routes["GET /servers/s1/members"] = () => ({ data: [member(USER), member(OTHER)] });
     routes["GET /channels/c1/messages"] = () => ({
-      data: { items: [mk("m2", "u2", "how's the water", 2), mk("m1", "u2", "hello there", 1)], pagination: { page_size: 50, has_more: false } },
+      data: { items: [mk("m2", "u2", "how's the water", 2), { ...mk("m9", "u2", "from another channel", 5), channel_id: "c2" }, mk("m1", "u2", "hello there", 1)], pagination: { page_size: 50, has_more: false } },
     });
     let posted: { content: string; snowflake_id: string } | undefined;
     routes["POST /channels/c1/messages"] = (b) => { posted = b; return { data: mk("m3", "u1", b.content, 3, b.snowflake_id) }; };
@@ -216,6 +216,7 @@ describe("app", () => {
     expect(screen.getByText("fish talk")).toBeTruthy();
     expect(await screen.findByText("hello there")).toBeTruthy();
     expect(screen.getByText("how's the water")).toBeTruthy();
+    expect(screen.queryByText("from another channel")).toBeNull(); // belongs to a different channel
     // two messages in a row by one person share a single header
     expect(document.querySelectorAll('[data-part="message-author"]')).toHaveLength(1);
     expect(await screen.findByText(/Online — 1/)).toBeTruthy();

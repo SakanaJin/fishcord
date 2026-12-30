@@ -36,7 +36,7 @@ export const useMessages = create<MessagesState>()((set, get) => {
     });
 
   // page.items arrive newest-first; the UI wants oldest-first
-  const oldestFirst = (items: MessageDto[]) => items.slice().reverse();
+  const oldestFirst = (items: MessageDto[], channelId: string) => items.filter((m) => m.channel_id === channelId).reverse();
 
   return {
     channels: {},
@@ -49,7 +49,7 @@ export const useMessages = create<MessagesState>()((set, get) => {
       try {
         const page = await chatApi.getMessages(channelId, undefined, PAGE);
         patch(channelId, (c) => ({
-          items: mergeNewest(c.items, oldestFirst(page.items)),
+          items: mergeNewest(c.items, oldestFirst(page.items, channelId)),
           hasMore: page.pagination.has_more,
           loading: false,
           loaded: true,
@@ -64,7 +64,7 @@ export const useMessages = create<MessagesState>()((set, get) => {
       if (!get().channels[channelId]?.loaded) return;
       try {
         const page = await chatApi.getMessages(channelId, undefined, PAGE);
-        patch(channelId, (c) => ({ items: mergeNewest(c.items, oldestFirst(page.items)) }));
+        patch(channelId, (c) => ({ items: mergeNewest(c.items, oldestFirst(page.items, channelId)) }));
       } catch {
         /* the next reconnect will try again */
       }
@@ -79,7 +79,7 @@ export const useMessages = create<MessagesState>()((set, get) => {
       try {
         const page = await chatApi.getMessages(channelId, oldest.id, PAGE);
         patch(channelId, (c) => ({
-          items: prependOlder(c.items, oldestFirst(page.items)),
+          items: prependOlder(c.items, oldestFirst(page.items, channelId)),
           hasMore: page.pagination.has_more,
           loading: false,
         }));

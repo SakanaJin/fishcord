@@ -37,7 +37,7 @@ export function MemberList() {
   }, [members, presences]);
 
   return (
-    <aside data-part="member-list" aria-label="Members" className="w-60 overflow-y-auto border-l bg-card p-2">
+    <aside data-part="member-list" aria-label="Members" className="w-60 shrink-0 overflow-y-auto border-l bg-card p-2">
       {[["Online", online], ["Offline", offline]].map(([title, list]) =>
         (list as MemberDto[]).length === 0 ? null : (
           <section key={title as string} data-part="member-group">
