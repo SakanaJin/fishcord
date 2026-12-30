@@ -90,6 +90,7 @@ pub async fn list(
     acc.require_text()?;
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
     let mut messages = messages::Entity::find()
+        .filter(messages::Column::ChannelId.eq(id))
         .apply_if(query.before, |q, before| {
             q.filter(messages::Column::Id.lt(before))
         })
@@ -373,6 +374,7 @@ pub async fn edit(
     let acc = channel_access(&state.db, channel_id, auth.user.id).await?;
     acc.require(Perms::SEND_MESSAGES)?;
     let message = messages::Entity::find_by_id(message_id)
+        .filter(messages::Column::ChannelId.eq(channel_id))
         .one(&state.db)
         .await?
         .ok_or(Response::notfound())?;
@@ -409,6 +411,7 @@ pub async fn delete(
 ) -> Result<Response, Response> {
     let acc = channel_access(&state.db, channel_id, auth.user.id).await?;
     let message = messages::Entity::find_by_id(message_id)
+        .filter(messages::Column::ChannelId.eq(channel_id))
         .one(&state.db)
         .await?
         .ok_or(Response::notfound())?;
@@ -421,11 +424,7 @@ pub async fn delete(
     }
     message.delete(&state.db).await?;
     for attachment in attachments {
-        if let Err(err) = tokio::fs::remove_file(attachment.storage_key).await {
-            if err.kind() != std::io::ErrorKind::NotFound {
-                return Err(Response::internalerr());
-            }
-        }
+        crate::utils::media::delete(&attachment.storage_key).await;
     }
     let payload = &event("MESSAGE_DELETE", &serde_json::json!({"id": message_id, "channel_id": channel_id}));
     acc.dispatch(&state, &payload).await;
