@@ -25,11 +25,8 @@ export interface RegisterBody {
   password: string;
 }
 
-export interface ServerInfoDto {
-  id: string;
+export interface ServerInfoDto extends ServerSummary {
   owner_id: string;
-  name: string;
-  icon_key: string | null;
   created_at: string;
 }
 
@@ -57,4 +54,105 @@ export interface ReadyPayload {
   dm_channels: DmChannelDto[];
   read_states: ReadStateDto[];
   presences: PresenceDto[];
+}
+
+// ---- servers, channels, members --------------------------------------------------------------
+
+export interface RoleDto {
+  id: string;
+  name: string;
+  /** 0xRRGGBB, or null for no color */
+  color: number | null;
+  position: number;
+}
+
+export interface ChannelDto {
+  id: string;
+  name: string;
+  kind: "text" | "voice" | "category" | "dm";
+  topic: string | null;
+  position: number;
+  /** the category this channel sits under. The backend must send it (see the dtos.rs note); until then undefined. */
+  parent_id?: string | null;
+  last_message_id: string | null;
+}
+
+/** GET /servers/:id: the server with its roles and the channels *you* are allowed to see. */
+export interface ServerDetailDto {
+  id: string;
+  name: string;
+  icon_key: string | null;
+  created_at: string;
+  roles: RoleDto[];
+  channels: ChannelDto[];
+  read_states: ReadStateDto[] | null;
+  /** your server-level permission bits, as a decimal string */
+  permissions: string;
+}
+
+/** What the server list needs: ready.servers, created servers and redeemed invites all have at least this. */
+export interface ServerSummary {
+  id: string;
+  name: string;
+  icon_key: string | null;
+}
+
+export interface MemberDto {
+  id: string;
+  username: string;
+  display_name: string | null;
+  nickname: string | null;
+  avatar_key: string | null;
+  is_bot: boolean;
+  joined_at: string;
+  role_ids: string[];
+}
+
+export interface InviteDto {
+  code: string;
+}
+
+// ---- messages --------------------------------------------------------------------------------
+
+export interface AttachmentDto {
+  id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  width: number | null;
+  height: number | null;
+  url: string;
+  thumbnail_url: string | null;
+}
+
+export interface EmbedDto {
+  url: string;
+  title: string | null;
+  description: string | null;
+  site_name: string | null;
+  image_url: string | null;
+  image_width: number | null;
+  image_height: number | null;
+}
+
+export interface MessageDto {
+  id: string;
+  /** the id the sender chose for this message; lets the sender's client match its pending copy */
+  snowflake_id?: string | null;
+  channel_id: string;
+  author_id: string | null;
+  content: string;
+  reply_to_id: string | null;
+  pinned: boolean;
+  mentions_everyone?: boolean;
+  edited_at: string | null;
+  created_at: string;
+  attachments: AttachmentDto[];
+  mentions?: { users: string[]; roles: string[]; everyone?: boolean | null };
+  embeds?: EmbedDto[];
+}
+
+export interface MessagePage {
+  items: MessageDto[]; // newest first
+  pagination: { page_size: number; has_more: boolean };
 }

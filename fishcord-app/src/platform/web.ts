@@ -30,6 +30,9 @@ export function createWebPlatform(): Platform {
         localStorage.removeItem(PREFIX + "secret:" + account);
       },
     },
+    async openExternal(url) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
     themeFiles: {
       supported: false,
       async list() {

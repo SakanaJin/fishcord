@@ -5,6 +5,7 @@ import { ApiError } from "@/api/client";
 import type { RegisterBody, UserDto } from "@/api/types";
 import { startGateway, stopGateway } from "@/gateway/store";
 import { getPlatform } from "@/platform";
+import { resetChatState } from "./reset";
 import { useSettings } from "./settings";
 
 type SessionStatus = "booting" | "signedOut" | "signedIn" | "unreachable";
@@ -33,6 +34,7 @@ async function enter(token: string, user: UserDto, set: (s: Partial<SessionState
 
 async function leave(set: (s: Partial<SessionState>) => void) {
   stopGateway();
+  resetChatState();
   authState.setToken(null);
   const { secrets } = await getPlatform();
   await secrets.delete(account());

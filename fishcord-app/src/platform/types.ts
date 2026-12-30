@@ -35,4 +35,6 @@ export interface Platform {
   settings: KeyValueStore;
   secrets: SecretStore;
   themeFiles: ThemeFiles;
+  /** open a link in the user's real browser (never inside the app window) */
+  openExternal(url: string): Promise<void>;
 }

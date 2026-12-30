@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { PresenceDto, ReadyPayload } from "@/api/types";
 import { gatewayUrl } from "@/lib/endpoints";
 import { useSettings } from "@/stores/settings";
+import { bindGatewayEvents } from "./bindings";
 import { GatewayClient, type GatewayStatus } from "./client";
 
 interface GatewayState {
@@ -46,6 +47,7 @@ export function startGateway(token: string, onClosedBeforeReady: () => void) {
       return { presences };
     });
   });
+  bindGatewayEvents(c);
   c.connect();
 }
 

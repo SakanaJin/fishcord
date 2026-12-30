@@ -73,7 +73,7 @@ describe("app", () => {
 
     expect(calls[0].key).toBe("POST /auth/login");
     expect(calls[0].body).toEqual({ email: "me@x.com", password: "hunter22" });
-    expect(await screen.findByText(/Welcome, Sakana/)).toBeTruthy();
+    expect(await screen.findByText("Sakana")).toBeTruthy();
     expect(localStorage.getItem("fishcord:secret:session-token:http://127.0.0.1:8000")).toBe("tok123");
 
     const ws = await connect();
@@ -81,7 +81,7 @@ describe("app", () => {
     expect(ws.sent).toEqual([{ op: "identify", token: "tok123" }]);
     ws.says({ op: "ready", d: READY });
     expect(await screen.findByText("Connected")).toBeTruthy();
-    expect(screen.getByText("The Aquarium")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "The Aquarium" })).toBeTruthy();
   });
 
   it("shows the backend's error without leaving the login screen", async () => {
@@ -92,7 +92,7 @@ describe("app", () => {
     await user.type(screen.getByLabelText("Password"), "wrongwrong");
     await user.click(screen.getByRole("button", { name: "Log in" }));
     expect(await screen.findByText("Invalid email or password")).toBeTruthy();
-    expect(screen.queryByText(/Welcome/)).toBeNull();
+    expect(screen.queryByText("Sakana")).toBeNull();
   });
 
   it("registers with the invite token and the right body", async () => {
@@ -106,7 +106,7 @@ describe("app", () => {
     await user.type(screen.getByLabelText("Password"), "hunter22hunter22");
     await user.type(screen.getByLabelText("Confirm password"), "hunter22hunter22");
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText(/Welcome, Sakana/)).toBeTruthy();
+    expect(await screen.findByText("Sakana")).toBeTruthy();
     expect(calls[0].body).toEqual({ token: "letmein", email: "me@x.com", username: "sakana", display_name: undefined, password: "hunter22hunter22" });
   });
 
@@ -124,7 +124,7 @@ describe("app", () => {
     localStorage.setItem("fishcord:secret:session-token:http://127.0.0.1:8000", "saved");
     routes["GET /auth/me"] = (_b, h) => h.get("Authorization") === "Bearer saved" ? { data: USER } : { status: 401, errors: ["unauthorized"] };
     await mount();
-    expect(await screen.findByText(/Welcome, Sakana/)).toBeTruthy();
+    expect(await screen.findByText("Sakana")).toBeTruthy();
     expect(calls.filter((c) => c.key === "GET /auth/me")).toHaveLength(1);
   });
 
@@ -152,7 +152,7 @@ describe("app", () => {
     await user.type(await screen.findByLabelText("Email"), "me@x.com");
     await user.type(screen.getByLabelText("Password"), "hunter22");
     await user.click(screen.getByRole("button", { name: "Log in" }));
-    await screen.findByText(/Welcome/);
+    await screen.findByText("Sakana");
     const ws = await connect(); ws.says({ op: "ready", d: READY });
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
@@ -170,5 +170,80 @@ describe("app", () => {
     await mount();
     await screen.findByLabelText("Email");
     expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("opens a server, shows history, sends a message without duplicating it, and wipes chat state on logout", async () => {
+    const OTHER = { ...USER, id: "u2", username: "tuna", display_name: "Tuna" };
+    const member = (u: typeof USER) => ({ id: u.id, username: u.username, display_name: u.display_name, nickname: null, avatar_key: null, is_bot: false, joined_at: "2026-01-01T00:00:00Z", role_ids: [] });
+    const mk = (id: string, author: string, content: string, minute: number, snowflake: string | null = null) => ({
+      id, snowflake_id: snowflake, channel_id: "c1", author_id: author, content, reply_to_id: null, pinned: false,
+      edited_at: null, created_at: `2026-12-27T12:0${minute}:00Z`, attachments: [],
+    });
+    const chan = { topic: null, last_message_id: null, created_at: "2026-01-01T00:00:00Z" };
+    routes["POST /auth/login"] = () => ({ data: { token: "tok", user: USER } });
+    routes["GET /servers/s1"] = () => ({
+      data: {
+        id: "s1", name: "The Aquarium", icon_key: null, created_at: "2026-01-01T00:00:00Z",
+        roles: [{ id: "s1", name: "everyone", color: null, position: 0 }],
+        channels: [
+          { ...chan, id: "cat", name: "Text Channels", kind: "category", position: 0, parent_id: null },
+          { ...chan, id: "c1", name: "general", kind: "text", position: 0, parent_id: "cat", topic: "fish talk" },
+        ],
+        read_states: [], permissions: "3", // VIEW_CHANNEL | SEND_MESSAGES
+      },
+    });
+    routes["GET /servers/s1/members"] = () => ({ data: [member(USER), member(OTHER)] });
+    routes["GET /channels/c1/messages"] = () => ({
+      data: { items: [mk("m2", "u2", "how's the water", 2), mk("m1", "u2", "hello there", 1)], pagination: { page_size: 50, has_more: false } },
+    });
+    let posted: { content: string; snowflake_id: string } | undefined;
+    routes["POST /channels/c1/messages"] = (b) => { posted = b; return { data: mk("m3", "u1", b.content, 3, b.snowflake_id) }; };
+    for (const id of ["m1", "m2", "m3"]) routes[`POST /channels/c1/messages/${id}/ack`] = () => ({ data: null });
+    routes["POST /auth/logout"] = () => ({ data: null });
+
+    const user = userEvent.setup();
+    await mount();
+    await user.type(await screen.findByLabelText("Email"), "me@x.com");
+    await user.type(screen.getByLabelText("Password"), "hunter22");
+    await user.click(screen.getByRole("button", { name: "Log in" }));
+    await screen.findByText("Sakana");
+    const ws = await connect();
+    ws.says({ op: "ready", d: { ...READY, presences: [{ user_id: "u2", status: "online" }] } });
+
+    // pick the server: channel, topic, history and members all load
+    await user.click(await screen.findByRole("button", { name: "The Aquarium" }));
+    expect(await screen.findByRole("heading", { name: "general" })).toBeTruthy();
+    expect(screen.getByText("fish talk")).toBeTruthy();
+    expect(await screen.findByText("hello there")).toBeTruthy();
+    expect(screen.getByText("how's the water")).toBeTruthy();
+    // two messages in a row by one person share a single header
+    expect(document.querySelectorAll('[data-part="message-author"]')).toHaveLength(1);
+    expect(await screen.findByText(/Online — 1/)).toBeTruthy();
+    expect(screen.getByText(/Offline — 1/)).toBeTruthy();
+
+    // send
+    const box = screen.getByRole("textbox", { name: "Message #general" }) as HTMLTextAreaElement;
+    await user.type(box, "good morning{Enter}");
+    expect(await screen.findByText("good morning")).toBeTruthy();
+    expect(posted?.content).toBe("good morning");
+    expect(posted?.snowflake_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(box.value).toBe("");
+
+    // the server also broadcasts our own message back over the socket: it must not appear twice
+    ws.says({ op: "dispatch", t: "MESSAGE_CREATE", d: mk("m3", "u1", "good morning", 3, posted!.snowflake_id) });
+    expect(screen.getAllByText("good morning")).toHaveLength(1);
+
+    // someone else's message arrives live
+    ws.says({ op: "dispatch", t: "MESSAGE_CREATE", d: mk("m4", "u2", "morning!", 4) });
+    expect(await screen.findByText("morning!")).toBeTruthy();
+
+    // logging out forgets it all
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+    await screen.findByLabelText("Email");
+    const { useServers } = await import("./stores/servers");
+    const { useMessages } = await import("./stores/messages");
+    expect(useServers.getState().list).toEqual([]);
+    expect(useMessages.getState().channels).toEqual({});
   });
 });

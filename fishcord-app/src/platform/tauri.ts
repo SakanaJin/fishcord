@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { BaseDirectory, exists, mkdir, readDir, readTextFile } from "@tauri-apps/plugin-fs";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { load } from "@tauri-apps/plugin-store";
 import { parseThemeFile } from "@/themes/parse";
 import type { Platform, UserTheme } from "./types";
@@ -43,6 +43,9 @@ export async function createTauriPlatform(): Promise<Platform> {
       async delete(account) {
         await invoke("secret_delete", { account });
       },
+    },
+    async openExternal(url) {
+      await openUrl(url);
     },
     themeFiles: {
       supported: true,
