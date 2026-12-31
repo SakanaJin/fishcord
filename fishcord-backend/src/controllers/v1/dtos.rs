@@ -529,7 +529,7 @@ impl From<roles::Model> for RoleGetDto {
             id: r.id,
             name: r.name,
             color: r.color,
-            permissions: r.permissions.to_be_bytes().iter().map(|b| format!("{:02x}", b)).collect(),
+            permissions: r.permissions.to_string(),
             position: r.position,
             created_at: r.created_at.into(),
         }

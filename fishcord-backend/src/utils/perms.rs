@@ -32,6 +32,7 @@ pub fn default_everyone() -> Perms {
         | Perms::CREATE_INVITE
         | Perms::CONNECT_VOICE
         | Perms::ATTACH_FILES
+        | Perms::ADD_REACTIONS
 }
 
 #[derive(Clone, Copy, Debug)]

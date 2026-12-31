@@ -46,7 +46,7 @@ async fn main() {
 
     // first of the month
     let orphan_db = db.clone();
-    let remove_orphans = Job::new_async("0 0 0 1 * *", move |_id, _lock| {
+    let remove_orphans = Job::new_async("0 30 * * * *", move |_id, _lock| {
         let db = orphan_db.clone();
         Box::pin(async move {
             if let Err(e) =  delete_orphan_attachments(&db).await {
