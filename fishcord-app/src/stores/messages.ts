@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { chatApi } from "@/api/chat";
-import type { MessageDto } from "@/api/types";
-import { mergeNewest, messageKey, prependOlder, upsert, type LocalMessage } from "@/lib/messages";
+import type { AttachmentDto, MessageDto, ReactionEvent } from "@/api/types";
+import { applyReaction, mergeNewest, messageKey, prependOlder, upsert, type LocalMessage } from "@/lib/messages";
 
 const PAGE = 50;
 
@@ -19,11 +19,17 @@ interface MessagesState {
   open(channelId: string): Promise<void>;
   reload(channelId: string): Promise<void>;
   loadOlder(channelId: string): Promise<void>;
-  send(channelId: string, content: string, nonce: string, authorId: string): Promise<void>;
+  send(channelId: string, content: string, nonce: string, authorId: string, attachments?: AttachmentDto[]): Promise<void>;
   retry(channelId: string, nonce: string): Promise<void>;
   discard(channelId: string, nonce: string): void;
+  /** These three talk to the server and THROW if it says no, so the caller can show why. */
+  edit(channelId: string, messageId: string, content: string): Promise<void>;
+  deleteMessage(channelId: string, messageId: string): Promise<void>;
+  react(channelId: string, messageId: string, emoji: string, add: boolean): Promise<void>;
+  /** live events */
   receive(msg: MessageDto): void;
   remove(channelId: string, messageId: string): void;
+  applyReaction(ev: ReactionEvent, add: boolean, selfId: string | null): void;
 }
 
 const empty = (): ChannelMessages => ({ items: [], hasMore: false, loading: false, loaded: false, error: null });
@@ -35,7 +41,7 @@ export const useMessages = create<MessagesState>()((set, get) => {
       return { channels: { ...s.channels, [channelId]: { ...cur, ...fn(cur) } } };
     });
 
-  // page.items arrive newest-first; the UI wants oldest-first
+  // page.items arrive newest-first; the UI wants oldest-first. Anything that isn't from this channel is dropped.
   const oldestFirst = (items: MessageDto[], channelId: string) => items.filter((m) => m.channel_id === channelId).reverse();
 
   return {
@@ -89,7 +95,7 @@ export const useMessages = create<MessagesState>()((set, get) => {
     },
 
     /** Show the message right away (greyed out), send it, and swap in the server's copy when it confirms. */
-    async send(channelId, content, nonce, authorId) {
+    async send(channelId, content, nonce, authorId, attachments = []) {
       const local: LocalMessage = {
         id: nonce,
         snowflake_id: nonce,
@@ -100,12 +106,17 @@ export const useMessages = create<MessagesState>()((set, get) => {
         pinned: false,
         edited_at: null,
         created_at: new Date().toISOString(),
-        attachments: [],
+        attachments,
+        reactions: [],
         pending: true,
       };
       patch(channelId, (c) => ({ items: upsert(c.items, local) }));
       try {
-        const saved = await chatApi.sendMessage(channelId, { snowflake_id: nonce, content });
+        const saved = await chatApi.sendMessage(channelId, {
+          snowflake_id: nonce,
+          content,
+          ...(attachments.length ? { attachment_ids: attachments.map((a) => a.id) } : {}),
+        });
         // the live event may have beaten this response; upsert matches on the shared id either way
         patch(channelId, (c) => ({ items: upsert(c.items, { ...saved, snowflake_id: saved.snowflake_id ?? nonce }) }));
       } catch {
@@ -117,11 +128,27 @@ export const useMessages = create<MessagesState>()((set, get) => {
       const m = get().channels[channelId]?.items.find((x) => messageKey(x) === nonce);
       if (!m) return;
       get().discard(channelId, nonce);
-      await get().send(channelId, m.content, nonce, m.author_id ?? "");
+      await get().send(channelId, m.content, nonce, m.author_id ?? "", m.attachments);
     },
 
     discard(channelId, nonce) {
       patch(channelId, (c) => ({ items: c.items.filter((m) => messageKey(m) !== nonce) }));
+    },
+
+    async edit(channelId, messageId, content) {
+      const saved = await chatApi.editMessage(channelId, messageId, content);
+      patch(channelId, (c) => ({ items: upsert(c.items, saved) }));
+    },
+
+    async deleteMessage(channelId, messageId) {
+      await chatApi.deleteMessage(channelId, messageId);
+      get().remove(channelId, messageId); // the MESSAGE_DELETE event does the same; removing twice is harmless
+    },
+
+    /** No optimistic update: the server's REACTION_ADD / REACTION_REMOVE event (sent to us too) updates the chip. */
+    async react(channelId, messageId, emoji, add) {
+      if (add) await chatApi.addReaction(channelId, messageId, emoji);
+      else await chatApi.removeReaction(channelId, messageId, emoji);
     },
 
     /** A live MESSAGE_CREATE / MESSAGE_UPDATE. Channels we haven't opened yet don't need it: they load fresh. */
@@ -133,6 +160,15 @@ export const useMessages = create<MessagesState>()((set, get) => {
     remove(channelId, messageId) {
       if (!get().channels[channelId]?.loaded) return;
       patch(channelId, (c) => ({ items: c.items.filter((m) => m.id !== messageId) }));
+    },
+
+    applyReaction(ev, add, selfId) {
+      if (!get().channels[ev.channel_id]?.loaded) return;
+      patch(ev.channel_id, (c) => ({
+        items: c.items.map((m) =>
+          m.id === ev.message_id ? { ...m, reactions: applyReaction(m.reactions, ev.emoji, add, ev.user_id === selfId) } : m,
+        ),
+      }));
     },
   };
 });

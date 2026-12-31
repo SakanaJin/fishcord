@@ -1,4 +1,4 @@
-import type { ReadyPayload } from "@/api/types";
+import type { ReactionEvent, ReadyPayload } from "@/api/types";
 
 /**
  * Every event the backend can push, with the payload types we've written down so far.
@@ -13,8 +13,8 @@ export interface GatewayEventMap {
   MESSAGE_UPDATE: unknown;
   MESSAGE_DELETE: unknown;
   TYPING_START: unknown;
-  REACTION_ADD: unknown;
-  REACTION_REMOVE: unknown;
+  REACTION_ADD: ReactionEvent;
+  REACTION_REMOVE: ReactionEvent;
 
   CHANNEL_CREATE: unknown;
   CHANNEL_UPDATE: unknown;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toRows } from "@/lib/messages";
 import { useMessages } from "@/stores/messages";
 import { useNav } from "@/stores/nav";
@@ -12,7 +12,7 @@ const NEAR_BOTTOM_PX = 80;
 const NEAR_TOP_PX = 120;
 
 /** The scrolling history. Mounted with key=channelId, so each channel gets a fresh scroll state. */
-export function MessageList({ channelId }: { channelId: string }) {
+export function MessageList({ channelId, canReact, canManage }: { channelId: string; canReact: boolean; canManage: boolean }) {
   const serverId = useNav((s) => s.selectedServerId);
   const state = useMessages((s) => s.channels[channelId]);
   const members = useServers((s) => (serverId ? s.members[serverId] : undefined));
@@ -66,10 +66,23 @@ export function MessageList({ channelId }: { channelId: string }) {
     }
   }
 
-  const retry = (nonce: string) => void useMessages.getState().retry(channelId, nonce);
-  const discard = (nonce: string) => useMessages.getState().discard(channelId, nonce);
+  // useCallback keeps these the same function between renders, so MessageItem's memo can skip unchanged rows
+  const [notice, setNotice] = useState<string | null>(null);
+  const retry = useCallback((nonce: string) => void useMessages.getState().retry(channelId, nonce), [channelId]);
+  const discard = useCallback((nonce: string) => useMessages.getState().discard(channelId, nonce), [channelId]);
+  const edit = useCallback((id: string, content: string) => useMessages.getState().edit(channelId, id, content), [channelId]);
+  const del = useCallback((id: string) => useMessages.getState().deleteMessage(channelId, id), [channelId]);
+  const react = useCallback(
+    (id: string, emoji: string, add: boolean) => {
+      useMessages.getState().react(channelId, id, emoji, add).catch((e) => {
+        setNotice(`Couldn't ${add ? "add" : "remove"} reaction: ${e instanceof Error ? e.message : "something went wrong"}`);
+      });
+    },
+    [channelId],
+  );
 
   return (
+    <>
     <div ref={ref} onScroll={onScroll} data-part="message-list" className="min-h-0 flex-1 overflow-y-auto py-4">
       {state?.loading && !state.loaded && <p className="p-4 text-sm text-muted-foreground">Loading messages…</p>}
       {state?.error && (
@@ -88,9 +101,19 @@ export function MessageList({ channelId }: { channelId: string }) {
               <hr className="flex-1" /> {row.dayLabel} <hr className="flex-1" />
             </div>
           )}
-          <MessageItem row={row} lookups={lookups} roles={roles ?? []} selfId={selfId} onRetry={retry} onDiscard={discard} />
+          <MessageItem
+            row={row} lookups={lookups} roles={roles ?? []} selfId={selfId} canReact={canReact} canManage={canManage}
+            onRetry={retry} onDiscard={discard} onReact={react} onEdit={edit} onDelete={del}
+          />
         </div>
       ))}
     </div>
+    {notice && (
+      <div role="alert" className="mx-4 mb-2 flex items-center justify-between rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-sm text-destructive">
+        {notice}
+        <button className="underline" onClick={() => setNotice(null)}>Dismiss</button>
+      </div>
+    )}
+    </>
   );
 }

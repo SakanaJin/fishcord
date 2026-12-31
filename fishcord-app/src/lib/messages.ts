@@ -1,4 +1,4 @@
-import type { MessageDto } from "@/api/types";
+import type { MessageDto, ReactionDto } from "@/api/types";
 import { formatDay } from "./format";
 
 /** A message as the UI holds it: the server's version, plus local-only flags for messages we're still sending. */
@@ -23,13 +23,47 @@ function byTime(a: LocalMessage, b: LocalMessage): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
+/**
+ * Update events (an edit, a pin, a link preview arriving) are built on the server without knowing who is
+ * looking, so every reaction in them says me=false. Keep what we already knew about which ones are mine,
+ * and keep the React key (snowflake_id) stable so the row isn't torn down and rebuilt.
+ */
+export function mergeUpdate(old: LocalMessage | undefined, msg: LocalMessage): LocalMessage {
+  if (!old) return msg;
+  const mine = new Set((old.reactions ?? []).filter((r) => r.me).map((r) => r.emoji));
+  return {
+    ...msg,
+    snowflake_id: msg.snowflake_id ?? old.snowflake_id,
+    reactions: (msg.reactions ?? []).map((r) => ({ ...r, me: r.me || mine.has(r.emoji) })),
+  };
+}
+
+/** Apply one REACTION_ADD / REACTION_REMOVE to a message's reaction list. `mine` = the event is about me. */
+export function applyReaction(reactions: ReactionDto[] | undefined, emoji: string, add: boolean, mine: boolean): ReactionDto[] {
+  const list = (reactions ?? []).map((r) => ({ ...r }));
+  const i = list.findIndex((r) => r.emoji === emoji);
+  if (add) {
+    if (i >= 0) {
+      list[i].count++;
+      if (mine) list[i].me = true;
+    } else {
+      list.push({ emoji, count: 1, me: mine });
+    }
+  } else if (i >= 0) {
+    list[i].count--;
+    if (mine) list[i].me = false;
+    if (list[i].count <= 0) list.splice(i, 1);
+  }
+  return list;
+}
+
 /** Insert or replace one message (a live event, or the server confirming a pending one). */
 export function upsert(items: LocalMessage[], msg: LocalMessage): LocalMessage[] {
   const key = messageKey(msg);
   const i = items.findIndex((m) => messageKey(m) === key || m.id === msg.id);
   if (i >= 0) {
     const next = items.slice();
-    next[i] = msg;
+    next[i] = mergeUpdate(items[i], msg);
     return next.sort(byTime);
   }
   return [...items, msg].sort(byTime);

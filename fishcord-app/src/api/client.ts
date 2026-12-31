@@ -32,21 +32,22 @@ export interface ApiDeps {
 }
 
 export function createApiClient(deps: ApiDeps) {
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function request<T>(method: string, path: string, body?: unknown, form?: FormData, timeoutMs?: number): Promise<T> {
     const doFetch = deps.fetch ?? fetch;
     const token = deps.getToken();
     const headers: Record<string, string> = {};
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    // for a FormData body the browser sets Content-Type itself (it has to add the multipart boundary)
+    if (body !== undefined && !form) headers["Content-Type"] = "application/json";
     if (token) headers["Authorization"] = `Bearer ${token}`;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 15_000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs ?? deps.timeoutMs ?? 15_000);
     let res: Response;
     try {
       res = await doFetch(apiUrl(deps.getBase()) + path, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
         signal: controller.signal,
       });
     } catch {
@@ -76,6 +77,8 @@ export function createApiClient(deps: ApiDeps) {
     put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body ?? {}),
     patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body ?? {}),
     del: <T>(path: string) => request<T>("DELETE", path),
+    /** multipart upload (a file can take a while, so it gets a long timeout) */
+    upload: <T>(path: string, form: FormData) => request<T>("POST", path, undefined, form, 120_000),
   };
 }
 

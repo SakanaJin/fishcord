@@ -70,4 +70,16 @@ describe("api client", () => {
     const { api } = setup(() => Promise.resolve(new Response("<html>bad gateway</html>", { status: 502 })));
     await expect(api.get("/x")).rejects.toMatchObject({ status: 502 });
   });
+
+  it("uploads a FormData body without forcing a JSON content type", async () => {
+    const { api, fetchMock } = setup(() => json(200, ok({ id: "a1" })));
+    const form = new FormData();
+    form.append("file", new File(["hi"], "note.txt"));
+    expect(await api.upload<{ id: string }>("/channels/c1/attachments", form)).toEqual({ id: "a1" });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://srv/api/v1/channels/c1/attachments");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe(form);
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined(); // the browser adds the multipart boundary
+  });
 });

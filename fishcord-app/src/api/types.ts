@@ -135,6 +135,21 @@ export interface EmbedDto {
   image_height: number | null;
 }
 
+export interface ReactionDto {
+  emoji: string;
+  count: number;
+  /** did I react with this one. Only trustworthy in history fetches; live events can't know who is looking. */
+  me: boolean;
+}
+
+/** payload of the REACTION_ADD / REACTION_REMOVE gateway events */
+export interface ReactionEvent {
+  channel_id: string;
+  message_id: string;
+  user_id: string;
+  emoji: string;
+}
+
 export interface MessageDto {
   id: string;
   /** the id the sender chose for this message; lets the sender's client match its pending copy */
@@ -148,6 +163,7 @@ export interface MessageDto {
   edited_at: string | null;
   created_at: string;
   attachments: AttachmentDto[];
+  reactions?: ReactionDto[];
   mentions?: { users: string[]; roles: string[]; everyone?: boolean | null };
   embeds?: EmbedDto[];
 }

@@ -3,7 +3,7 @@ import type { MessageDto, RoleDto } from "@/api/types";
 import { tokenize } from "./content";
 import { formatMessageTime } from "./format";
 import { displayName, memberColor } from "./members";
-import { mergeNewest, prependOlder, toRows, upsert, type LocalMessage } from "./messages";
+import { applyReaction, mergeNewest, mergeUpdate, prependOlder, toRows, upsert, type LocalMessage } from "./messages";
 import { Perm, hasPerm, parsePerms } from "./perms";
 
 const U1 = "11111111-1111-1111-1111-111111111111";
@@ -152,5 +152,47 @@ describe("toRows", () => {
   it("a reply always gets its own header", () => {
     const rows = toRows([msg(1), msg(2, { reply_to_id: "0001" })]);
     expect(rows[1].showHeader).toBe(true);
+  });
+});
+
+describe("reactions", () => {
+  it("adds, counts, and tracks whether the reaction is mine", () => {
+    let r = applyReaction(undefined, "👍", true, false);
+    expect(r).toEqual([{ emoji: "👍", count: 1, me: false }]);
+    r = applyReaction(r, "👍", true, true);
+    expect(r).toEqual([{ emoji: "👍", count: 2, me: true }]);
+    r = applyReaction(r, "🔥", true, false);
+    expect(r.map((x) => x.emoji)).toEqual(["👍", "🔥"]);
+  });
+  it("removing someone else's keeps mine; removing the last one drops the chip", () => {
+    let r = [{ emoji: "👍", count: 2, me: true }];
+    r = applyReaction(r, "👍", false, false);
+    expect(r).toEqual([{ emoji: "👍", count: 1, me: true }]);
+    r = applyReaction(r, "👍", false, true);
+    expect(r).toEqual([]);
+  });
+  it("never mutates the list it was given, and ignores removing something that isn't there", () => {
+    const before = [{ emoji: "👍", count: 1, me: false }];
+    applyReaction(before, "👍", true, true);
+    expect(before).toEqual([{ emoji: "👍", count: 1, me: false }]);
+    expect(applyReaction(before, "🔥", false, false)).toEqual(before);
+  });
+});
+
+describe("mergeUpdate", () => {
+  it("keeps my reactions highlighted when an update event (which can't know) says me=false", () => {
+    const old = msg(1, { reactions: [{ emoji: "👍", count: 1, me: true }, { emoji: "🔥", count: 1, me: false }] });
+    const update = msg(1, { content: "edited", reactions: [{ emoji: "👍", count: 2, me: false }, { emoji: "🔥", count: 1, me: false }] });
+    const out = mergeUpdate(old, update);
+    expect(out.content).toBe("edited");
+    expect(out.reactions).toEqual([{ emoji: "👍", count: 2, me: true }, { emoji: "🔥", count: 1, me: false }]);
+  });
+  it("keeps the snowflake id so the row's React key doesn't change", () => {
+    const out = mergeUpdate(msg(1, { snowflake_id: "n1" }), msg(1, { snowflake_id: null }));
+    expect(out.snowflake_id).toBe("n1");
+  });
+  it("is what upsert uses when replacing an existing message", () => {
+    const out = upsert([msg(1, { reactions: [{ emoji: "👍", count: 1, me: true }] })], msg(1, { reactions: [{ emoji: "👍", count: 1, me: false }] }));
+    expect(out[0].reactions?.[0].me).toBe(true);
   });
 });

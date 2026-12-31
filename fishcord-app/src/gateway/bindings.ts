@@ -64,6 +64,10 @@ export function bindGatewayEvents(c: GatewayClient) {
     useMessages.getState().remove(channel_id, id);
   });
 
+  // ---- reactions (the event says who; we compare with our own id to know whether it's ours)
+  c.on("REACTION_ADD", (d) => useMessages.getState().applyReaction(d, true, useReadStates.getState().selfId));
+  c.on("REACTION_REMOVE", (d) => useMessages.getState().applyReaction(d, false, useReadStates.getState().selfId));
+
   // ---- servers, channels, roles, members: refetch what's on screen
   const refetch = () => refreshServers();
   for (const name of [

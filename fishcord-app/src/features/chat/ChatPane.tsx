@@ -24,7 +24,11 @@ export function ChatPane() {
 
   // Server-level permission only. A per-channel overwrite that denies sending isn't known to the client
   // yet; the server still enforces it, and a rejected message shows up as "Couldn't send. Retry".
-  const canSend = hasPerm(parsePerms(detail.permissions), Perm.SEND_MESSAGES);
+  const perms = parsePerms(detail.permissions);
+  const canSend = hasPerm(perms, Perm.SEND_MESSAGES);
+  const canAttach = hasPerm(perms, Perm.ATTACH_FILES);
+  const canReact = hasPerm(perms, Perm.ADD_REACTIONS);
+  const canManage = hasPerm(perms, Perm.MANAGE_MESSAGES);
 
   return (
     <main data-part="main" className="flex min-h-0 min-w-0 flex-col">
@@ -46,8 +50,8 @@ export function ChatPane() {
       <div className="flex min-h-0 flex-1">
         <div data-part="chat-body" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* key={channel.id}: switching channels remounts the list, so scroll position and loading state start fresh */}
-          <MessageList key={channel.id} channelId={channel.id} />
-          <Composer key={"c" + channel.id} channelId={channel.id} channelName={channel.name} canSend={canSend} />
+          <MessageList key={channel.id} channelId={channel.id} canReact={canReact} canManage={canManage} />
+          <Composer key={"c" + channel.id} channelId={channel.id} channelName={channel.name} canSend={canSend} canAttach={canAttach} />
         </div>
         {showMembers && <MemberList />}
       </div>
