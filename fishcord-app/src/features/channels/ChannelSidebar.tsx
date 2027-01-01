@@ -7,6 +7,7 @@ import { UserPanel } from "@/features/members/UserPanel";
 import { useNav } from "@/stores/nav";
 import { isUnread, useReadStates } from "@/stores/readstates";
 import { useServers } from "@/stores/servers";
+import { HomeSidebar } from "@/features/home/HomeSidebar";
 import { InviteDialog } from "./InviteDialog";
 
 function TextChannel({ channel }: { channel: ChannelDto }) {
@@ -47,7 +48,7 @@ function VoiceChannel({ channel }: { channel: ChannelDto }) {
   );
 }
 
-export function ChannelSidebar() {
+function ServerSidebar() {
   const serverId = useNav((s) => s.selectedServerId);
   const detail = useServers((s) => (serverId ? s.details[serverId] : undefined));
   const loadError = useServers((s) => (serverId ? s.loadError[serverId] : undefined));
@@ -102,4 +103,10 @@ export function ChannelSidebar() {
       <UserPanel />
     </aside>
   );
+}
+
+/** Left column: a server's channels, or on Home your conversations. */
+export function ChannelSidebar() {
+  const serverId = useNav((s) => s.selectedServerId);
+  return serverId ? <ServerSidebar /> : <HomeSidebar />;
 }

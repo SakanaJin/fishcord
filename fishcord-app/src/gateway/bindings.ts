@@ -1,7 +1,9 @@
-import type { ChannelDto, MemberDto, MessageDto, ReadyPayload, ServerSummary } from "@/api/types";
+import type { ChannelDto, DmChannelDto, MemberDto, MessageDto, ReadyPayload, RelationshipDto, ServerSummary } from "@/api/types";
+import { useDms } from "@/stores/dms";
 import { useNav } from "@/stores/nav";
 import { useMessages } from "@/stores/messages";
 import { useReadStates } from "@/stores/readstates";
+import { useRelationships } from "@/stores/relationships";
 import { useServers } from "@/stores/servers";
 import type { GatewayClient } from "./client";
 
@@ -48,6 +50,9 @@ async function resync() {
 export function bindGatewayEvents(c: GatewayClient) {
   c.on("READY", (ready: ReadyPayload) => {
     useReadStates.getState().setFromReady(ready.user.id, ready.read_states);
+    useDms.getState().setList(ready.dm_channels);
+    useReadStates.getState().seedLatest(ready.dm_channels.map((d) => ({ id: d.id, last_message_id: d.last_message_id })));
+    void useRelationships.getState().load(); // friends aren't part of the ready snapshot
     useServers.getState().setList(ready.servers as ServerSummary[]);
     void resync();
   });
@@ -56,7 +61,10 @@ export function bindGatewayEvents(c: GatewayClient) {
   c.on("MESSAGE_CREATE", (d) => {
     const msg = d as MessageDto;
     useMessages.getState().receive(msg);
-    useReadStates.getState().noteMessage(msg, useNav.getState().selectedChannelId === msg.channel_id);
+    // in a DM the server counts every message from the other person as a mention, so we do too
+    const isDm = useDms.getState().list.some((d) => d.id === msg.channel_id);
+    if (isDm) useDms.getState().touch(msg.channel_id, msg.id);
+    useReadStates.getState().noteMessage(msg, useNav.getState().selectedChannelId === msg.channel_id, isDm);
   });
   c.on("MESSAGE_UPDATE", (d) => useMessages.getState().receive(d as MessageDto));
   c.on("MESSAGE_DELETE", (d) => {
@@ -67,6 +75,12 @@ export function bindGatewayEvents(c: GatewayClient) {
   // ---- reactions (the event says who; we compare with our own id to know whether it's ours)
   c.on("REACTION_ADD", (d) => useMessages.getState().applyReaction(d, true, useReadStates.getState().selfId));
   c.on("REACTION_REMOVE", (d) => useMessages.getState().applyReaction(d, false, useReadStates.getState().selfId));
+
+  // ---- direct messages and friends
+  c.on("DM_CHANNEL_CREATE", (d) => useDms.getState().upsert(d as DmChannelDto));
+  c.on("RELATIONSHIP_ADD", (d) => useRelationships.getState().upsert(d as RelationshipDto));
+  c.on("RELATIONSHIP_UPDATE", (d) => useRelationships.getState().upsert(d as RelationshipDto));
+  c.on("RELATIONSHIP_REMOVE", (d) => useRelationships.getState().removeUser((d as { user_id: string }).user_id));
 
   // ---- servers, channels, roles, members: refetch what's on screen
   const refetch = () => refreshServers();

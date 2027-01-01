@@ -1,11 +1,12 @@
 import { AlertCircle, Pencil, SmilePlus, Trash2 } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { EmojiPicker } from "@/components/EmojiPicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { displayName, memberColor } from "@/lib/members";
 import { formatMessageTime } from "@/lib/format";
+import { applyMentions, tokensToLabels } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
 import type { Row } from "@/lib/messages";
 import { AttachmentView, EmbedView } from "./Attachments";
@@ -59,15 +60,19 @@ export const MessageItem = memo(function MessageItem({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const editMap = useRef(new Map<string, string>()); // "@Tuna" -> "<@id>" while editing
 
   function startEdit() {
-    setDraft(m.content);
+    // show "@Tuna" instead of "<@3f2a...>" while editing; it's turned back into the token on save
+    const { text, map } = tokensToLabels(m.content, (kind, id) => (kind === "user" ? (lookups.members.get(id) ? displayName(lookups.members.get(id)!) : undefined) : lookups.roles.get(id)?.name));
+    editMap.current = map;
+    setDraft(text);
     setEditError(null);
     setEditing(true);
   }
 
   async function saveEdit() {
-    const next = draft.trim();
+    const next = applyMentions(draft.trim(), editMap.current);
     if (next === m.content) return setEditing(false); // nothing changed
     setBusy(true);
     setEditError(null);

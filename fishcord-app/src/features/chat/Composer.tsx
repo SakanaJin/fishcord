@@ -1,7 +1,9 @@
 import { FileText, Paperclip, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chatApi } from "@/api/chat";
 import type { AttachmentDto } from "@/api/types";
+import { Avatar } from "@/components/Avatar";
+import { applyMentions, filterMentionables, findMentionQuery, mentionToken, type Mentionable } from "@/lib/mentions";
 import { useMessages } from "@/stores/messages";
 import { useSession } from "@/stores/session";
 
@@ -20,14 +22,28 @@ interface Picked {
   error?: string;
 }
 
-/** The input bar. Enter sends, Shift+Enter makes a new line. Files: button, drag-and-drop or paste. */
-export function Composer({ channelId, channelName, canSend, canAttach }: {
+/**
+ * The input bar. Enter sends, Shift+Enter makes a new line. Files: button, drag-and-drop or paste.
+ * Typing @ offers the people (and, if allowed, roles and @everyone) in `mentionables`.
+ */
+export function Composer({ channelId, channelName, canSend, canAttach, mentionables = [], label, disabledReason }: {
   channelId: string;
   channelName: string;
   canSend: boolean;
   canAttach: boolean;
+  mentionables?: Mentionable[];
+  /** the box's name and placeholder; defaults to "Message #channel" */
+  label?: string;
+  /** shown in place of the placeholder when sending is turned off */
+  disabledReason?: string;
 }) {
+  const target = label ?? `Message #${channelName}`;
   const [text, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0); // highlighted row in the @ list
+  const [dismissedAt, setDismissedAt] = useState<number | null>(null); // Escape closes the list for this @ only
+  const mentionMap = useRef(new Map<string, string>()); // "@Tuna" -> "<@id>", for the people picked from the list
+  const pendingCaret = useRef<number | null>(null);
   const [files, setFiles] = useState<Picked[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const selfId = useSession((s) => s.user?.id);
@@ -44,6 +60,33 @@ export function Composer({ channelId, channelName, canSend, canAttach }: {
     },
     [channelId],
   );
+
+  // the @ autocomplete: is the caret inside an @word, and who matches it?
+  const mention = canSend && mentionables.length > 0 ? findMentionQuery(text, caret) : null;
+  const results = mention ? filterMentionables(mentionables, mention.query) : [];
+  const listOpen = mention !== null && results.length > 0 && mention.start !== dismissedAt;
+  const activeIdx = Math.min(active, Math.max(0, results.length - 1));
+
+  // after picking someone we rewrite the text, then put the caret just after the inserted name
+  useLayoutEffect(() => {
+    if (pendingCaret.current !== null) {
+      box.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
+      pendingCaret.current = null;
+    }
+  }, [text]);
+
+  function pick(m: Mentionable) {
+    if (!mention) return;
+    const label = `@${m.label}`;
+    const before = text.slice(0, mention.start);
+    const after = text.slice(caret);
+    mentionMap.current.set(label, mentionToken(m));
+    const pos = before.length + label.length + 1;
+    pendingCaret.current = pos;
+    setText(before + label + " " + after);
+    setCaret(pos);
+    setActive(0);
+  }
 
   const uploading = files.some((f) => f.status === "uploading");
   const update = (key: string, patch: Partial<Picked>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...patch } : f)));
@@ -73,13 +116,15 @@ export function Composer({ channelId, channelName, canSend, canAttach }: {
   }
 
   function send() {
-    const content = text.trim();
+    const content = applyMentions(text.trim(), mentionMap.current);
     const attachments = files.flatMap((f) => (f.attachment ? [f.attachment] : []));
     if ((!content && attachments.length === 0) || !selfId || !canSend || uploading) return;
     // The nonce is our own id for this message. The server echoes it back, which is how the pending
     // copy on screen gets swapped for the real one without a flicker or a duplicate.
     void useMessages.getState().send(channelId, content, crypto.randomUUID(), selfId, attachments);
     setText("");
+    setCaret(0);
+    mentionMap.current = new Map();
     setFiles([]);
     setNotice(null);
     box.current?.focus();
@@ -111,6 +156,26 @@ export function Composer({ channelId, channelName, canSend, canAttach }: {
               <button type="button" aria-label={`Remove ${f.name}`} onClick={() => remove(f)} className="text-muted-foreground hover:text-foreground">
                 <X className="h-3.5 w-3.5" />
               </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="relative">
+      {listOpen && (
+        <ul role="listbox" aria-label="Mention suggestions" data-part="mention-list" className="absolute right-0 bottom-full left-0 z-20 mb-1 max-h-64 overflow-y-auto rounded-lg border bg-card p-1 shadow-lg">
+          {results.map((m, i) => (
+            <li
+              key={m.kind + m.id}
+              role="option"
+              aria-selected={i === activeIdx}
+              // mouse down, not click: a click would first take focus away from the text box
+              onMouseDown={(e) => { e.preventDefault(); pick(m); }}
+              onMouseEnter={() => setActive(i)}
+              className={"flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm " + (i === activeIdx ? "bg-muted" : "")}
+            >
+              {m.kind === "user" ? <Avatar name={m.label} avatarKey={m.avatarKey} id={m.id} size={20} /> : <span className="w-5 text-center text-muted-foreground">@</span>}
+              <span className="font-medium">{m.label}</span>
+              {m.sublabel && <span className="truncate text-xs text-muted-foreground">{m.sublabel}</span>}
             </li>
           ))}
         </ul>
@@ -148,9 +213,10 @@ export function Composer({ channelId, channelName, canSend, canAttach }: {
           value={text}
           disabled={!canSend}
           maxLength={7777}
-          placeholder={canSend ? `Message #${channelName}` : "You don't have permission to send messages here."}
-          aria-label={`Message #${channelName}`}
-          onChange={(e) => setText(e.target.value)}
+          placeholder={canSend ? target : (disabledReason ?? "You don't have permission to send messages here.")}
+          aria-label={target}
+          onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setActive(0); }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => {
             const pasted = [...e.clipboardData.files];
             if (pasted.length) {
@@ -159,13 +225,21 @@ export function Composer({ channelId, channelName, canSend, canAttach }: {
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.nativeEvent.isComposing) return;
+            if (listOpen) {
+              if (e.key === "ArrowDown") { e.preventDefault(); setActive((activeIdx + 1) % results.length); return; }
+              if (e.key === "ArrowUp") { e.preventDefault(); setActive((activeIdx - 1 + results.length) % results.length); return; }
+              if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(results[activeIdx]); return; }
+              if (e.key === "Escape") { e.preventDefault(); setDismissedAt(mention!.start); return; }
+            }
+            if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               send();
             }
           }}
           className={"max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 pr-3 text-sm focus-visible:outline-none disabled:opacity-60 " + (canAttach ? "pl-0" : "pl-3")}
         />
+      </div>
       </div>
     </div>
   );

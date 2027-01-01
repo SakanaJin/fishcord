@@ -4,9 +4,11 @@ Desktop client: **Tauri 2** (Rust shell + system webview) running a **React 19 +
 **Bun + Vite + Tailwind 4**, components in the **shadcn/ui style on Radix primitives**.
 There is no frontend server. `tauri build` bakes the React app into the executable.
 
-What's done: log in, register (with the invite token), saved login in the OS credential vault, the live
-WebSocket gateway (connect, heartbeat, reconnect, events), presence, theming (light/dark/custom CSS files).
-What's a placeholder: `features/shell/AppShell.tsx`, which is where servers, channels and messages go next.
+What's done: log in, register (with the invite token), saved login in the OS credential vault, the live WebSocket
+gateway (connect, heartbeat, reconnect, events), presence, theming (light/dark/custom CSS files), and the chat itself in
+the Discord layout: servers, channels, live messages, history paging, edit and delete, reactions, file attachments,
+@mention autocomplete, link previews, friends and blocking, and one-to-one direct messages with unread badges.
+Not built yet: voice, pins, notification sounds, markdown, custom emoji, server settings screens, and the role editor.
 
 ## Run it
 
@@ -18,7 +20,7 @@ bun install
 bun run dev            # in a browser tab at http://localhost:1420: fastest for UI work
 bun run tauri dev      # the real desktop app (first build compiles Rust: a few minutes)
 bun run tauri build    # an installer in src-tauri/target/release/bundle/
-bun run test           # 32 tests
+bun run test           # ~94 tests
 bun run typecheck
 ```
 
@@ -59,7 +61,9 @@ implementation in `src-tauri/src/lib.rs` (the stub is there), a responsive layou
 
 ## What has been tested
 
-Type-check clean, 32 automated tests (gateway reconnect/heartbeat logic against a fake socket, the API client,
-and the whole login -> gateway -> logout flow of the real React app against a fake backend), the production build,
-and `cargo check` of `src-tauri`. **Not yet done:** opening the window (nobody has looked at the UI yet), running
-against your real backend, and the Windows credential-vault commands at runtime.
+Type-check clean and ~94 automated tests: the gateway reconnect/heartbeat logic against a fake socket, the API
+client (including uploads), the pure helpers (permissions, message ordering, reactions, mentions), and the real React
+app driven through login, chat, editing, reactions, attachments, @mentions, friends and DMs against a fake backend.
+The production build passes and `tauri.conf.json` validates against Tauri's own schema.
+**Not yet verified:** the packaged desktop window on Windows (drag-and-drop of files and the emoji popup are the
+parts most worth watching) and the Rust side since the last few batches.

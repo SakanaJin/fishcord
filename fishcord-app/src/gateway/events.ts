@@ -1,4 +1,4 @@
-import type { ReactionEvent, ReadyPayload } from "@/api/types";
+import type { DmChannelDto, ReactionEvent, ReadyPayload, RelationshipDto } from "@/api/types";
 
 /**
  * Every event the backend can push, with the payload types we've written down so far.
@@ -35,10 +35,10 @@ export interface GatewayEventMap {
   EMOJI_UPDATE: unknown;
   EMOJI_DELETE: unknown;
 
-  DM_CHANNEL_CREATE: unknown;
-  RELATIONSHIP_ADD: unknown;
-  RELATIONSHIP_UPDATE: unknown;
-  RELATIONSHIP_REMOVE: unknown;
+  DM_CHANNEL_CREATE: DmChannelDto;
+  RELATIONSHIP_ADD: RelationshipDto;
+  RELATIONSHIP_UPDATE: RelationshipDto;
+  RELATIONSHIP_REMOVE: { user_id: string };
   NOTIFICATION_SETTINGS_UPDATE: unknown;
   NOTIFICATION_SETTINGS_DELETE: unknown;
   VOICE_STATE_UPDATE: unknown;

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { MemberDto, RoleDto } from "@/api/types";
 import { toRows } from "@/lib/messages";
 import { useMessages } from "@/stores/messages";
-import { useNav } from "@/stores/nav";
 import { useReadStates } from "@/stores/readstates";
-import { useServers } from "@/stores/servers";
 import { useSession } from "@/stores/session";
 import { MessageItem } from "./MessageItem";
 import type { Lookups } from "./MessageContent";
@@ -12,11 +11,15 @@ const NEAR_BOTTOM_PX = 80;
 const NEAR_TOP_PX = 120;
 
 /** The scrolling history. Mounted with key=channelId, so each channel gets a fresh scroll state. */
-export function MessageList({ channelId, canReact, canManage }: { channelId: string; canReact: boolean; canManage: boolean }) {
-  const serverId = useNav((s) => s.selectedServerId);
+export function MessageList({ channelId, members, roles, canReact, canManage }: {
+  channelId: string;
+  /** who can appear as an author or a mention: a server's members, or the two people in a DM */
+  members: MemberDto[] | undefined;
+  roles: RoleDto[] | undefined;
+  canReact: boolean;
+  canManage: boolean;
+}) {
   const state = useMessages((s) => s.channels[channelId]);
-  const members = useServers((s) => (serverId ? s.members[serverId] : undefined));
-  const roles = useServers((s) => (serverId ? s.details[serverId]?.roles : undefined));
   const selfId = useSession((s) => s.user?.id ?? null);
 
   const ref = useRef<HTMLDivElement>(null);

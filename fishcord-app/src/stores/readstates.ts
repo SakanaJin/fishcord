@@ -14,7 +14,10 @@ interface ReadStatesState {
   latest: Record<string, string>;
   setFromReady(selfId: string, rows: ReadStateDto[]): void;
   seedChannels(channels: ChannelDto[], rows: ReadStateDto[] | null): void;
-  noteMessage(msg: MessageDto, viewing: boolean): void;
+  /** newest message id per conversation, for things not in a server channel list (DMs) */
+  seedLatest(pairs: { id: string; last_message_id: string | null }[]): void;
+  /** everyMessageCounts: DMs badge on every message from someone else, not just on mentions */
+  noteMessage(msg: MessageDto, viewing: boolean, everyMessageCounts?: boolean): void;
   markRead(channelId: string, messageId: string): void;
 }
 
@@ -54,13 +57,21 @@ export const useReadStates = create<ReadStatesState>()((set, get) => ({
     });
   },
 
-  noteMessage(msg, viewing) {
+  seedLatest(pairs) {
+    set((s) => {
+      const latest = { ...s.latest };
+      for (const p of pairs) if (p.last_message_id && (!latest[p.id] || p.last_message_id > latest[p.id])) latest[p.id] = p.last_message_id;
+      return { latest };
+    });
+  },
+
+  noteMessage(msg, viewing, everyMessageCounts = false) {
     const { selfId } = get();
     set((s) => {
       const latest = { ...s.latest };
       if (!latest[msg.channel_id] || msg.id > latest[msg.channel_id]) latest[msg.channel_id] = msg.id;
       const mentions = { ...s.mentions };
-      if (!viewing && selfId && msg.author_id !== selfId && mentionsUser(msg, selfId)) {
+      if (!viewing && selfId && msg.author_id !== selfId && (everyMessageCounts || mentionsUser(msg, selfId))) {
         mentions[msg.channel_id] = (mentions[msg.channel_id] ?? 0) + 1;
       }
       return { latest, mentions };

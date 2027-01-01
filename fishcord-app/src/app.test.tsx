@@ -443,5 +443,68 @@ describe("chat actions", () => {
     expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
     expect(screen.queryByLabelText("Choose files")).toBeNull();
   });
+
+  it("offers people when you type @, inserts the name, and sends the id token", async () => {
+    let posted: { content: string } | undefined;
+    routes["POST /channels/c1/messages"] = (b) => { posted = b; return { data: mk("m4", "u1", b.content, 4, { snowflake_id: b.snowflake_id }) }; };
+    const { user } = await openChat("3");
+    const box = screen.getByRole("textbox", { name: "Message #general" }) as HTMLTextAreaElement;
+
+    await user.type(box, "hi @tu");
+    expect(await screen.findByRole("listbox", { name: "Mention suggestions" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Tuna/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Sakana/ })).toBeNull(); // doesn't match "tu"
+
+    await user.keyboard("{Enter}"); // picks Tuna instead of sending
+    expect(box.value).toBe("hi @Tuna ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(calls.some((c) => c.key === "POST /channels/c1/messages")).toBe(false);
+
+    await user.keyboard("look{Enter}");
+    await waitFor(() => expect(posted).toBeTruthy());
+    expect(posted?.content).toBe("hi <@u2> look"); // the readable name became the id token
+  });
+
+  it("moves through the list with the arrow keys and closes it with Escape", async () => {
+    const { user } = await openChat("3");
+    const box = screen.getByRole("textbox", { name: "Message #general" }) as HTMLTextAreaElement;
+    await user.type(box, "@");
+    const options = await screen.findAllByRole("option");
+    expect(options).toHaveLength(2); // no @everyone without the permission
+    expect(options[0].textContent).toContain("Sakana"); // sorted by name
+    expect(options[1].textContent).toContain("Tuna");
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(box.value).toBe("@Tuna ");
+
+    await user.clear(box);
+    await user.type(box, "@");
+    await screen.findByRole("listbox");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.keyboard("s"); // still the same @word: stays closed
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(calls.some((c) => c.key === "POST /channels/c1/messages")).toBe(false);
+  });
+
+  it("only offers @everyone to people who may use it", async () => {
+    let posted: { content: string } | undefined;
+    routes["POST /channels/c1/messages"] = (b) => { posted = b; return { data: mk("m4", "u1", b.content, 4, { snowflake_id: b.snowflake_id }) }; };
+    const { user } = await openChat(String(3 + 8)); // VIEW | SEND | MENTION_EVERYONE
+    const box = screen.getByRole("textbox", { name: "Message #general" }) as HTMLTextAreaElement;
+    await user.type(box, "@every");
+    await user.keyboard("{Enter}");
+    expect(box.value).toBe("@everyone ");
+    await user.keyboard("dinner{Enter}");
+    await waitFor(() => expect(posted).toBeTruthy());
+    expect(posted?.content).toBe("@everyone dinner");
+  });
+
+  it("offers no @everyone without the permission", async () => {
+    const { user } = await openChat("3");
+    await user.type(screen.getByRole("textbox", { name: "Message #general" }), "@every");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
 });
 });

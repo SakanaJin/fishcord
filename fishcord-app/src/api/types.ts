@@ -36,6 +36,14 @@ export interface DmChannelDto {
   last_message_id: string | null;
 }
 
+/** "friend" | "pending_out" (I asked them) | "pending_in" (they asked me) | "blocked" (I blocked them) */
+export type RelationshipKind = "friend" | "pending_out" | "pending_in" | "blocked";
+
+export interface RelationshipDto {
+  user: UserDto;
+  kind: RelationshipKind;
+}
+
 export interface ReadStateDto {
   channel_id: string;
   last_read_message_id: string | null;

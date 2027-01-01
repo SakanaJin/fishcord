@@ -6,10 +6,14 @@ import { useServers } from "./servers";
 interface NavState {
   selectedServerId: string | null;
   selectedChannelId: string | null;
+  /** on Home: the open conversation, or null for the Friends view (a DM is also a channel, so selectedChannelId holds the same id) */
+  selectedDmId: string | null;
   /** the last channel you had open in each server, so switching back lands you where you were */
   lastChannel: Record<string, string>;
   showMembers: boolean;
   selectServer(id: string | null): Promise<void>;
+  /** go Home and open a conversation (or the Friends view when null) */
+  selectDm(id: string | null): void;
   selectChannel(id: string): void;
   toggleMembers(): void;
   /** call after server data changed: if the open channel vanished, pick another */
@@ -26,15 +30,20 @@ export function defaultChannelId(detail: ServerDetailDto, remembered?: string): 
 export const useNav = create<NavState>()((set, get) => ({
   selectedServerId: null,
   selectedChannelId: null,
+  selectedDmId: null,
   lastChannel: {},
   showMembers: true,
 
   async selectServer(id) {
-    if (id === null) return set({ selectedServerId: null, selectedChannelId: null });
-    set({ selectedServerId: id, selectedChannelId: null });
+    if (id === null) return set({ selectedServerId: null, selectedChannelId: null, selectedDmId: null });
+    set({ selectedServerId: id, selectedChannelId: null, selectedDmId: null });
     const ok = await useServers.getState().loadServer(id);
     if (!ok || get().selectedServerId !== id) return; // failed, or you already clicked somewhere else
     get().reconcile();
+  },
+
+  selectDm(id) {
+    set({ selectedServerId: null, selectedDmId: id, selectedChannelId: id });
   },
 
   selectChannel(id) {
